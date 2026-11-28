@@ -1,6 +1,14 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-11-28 (1)
+- Changed: War prediction star probabilities (CWL_LEAGUE_STAR_DISTRIBUTION) updated from the
+  clashspot.net 2026-10 values to the 2026-11 CWL season statistics (all 22 leagues, Legend to
+  Bronze III). Refresh again after the 2026-12 season.
+  File: QBwarsim.py. Build 207. 4047 of 4048 tests pass; the one failure
+  (test_config_audit TestStepCwlSeason::test_sign_up_window) is the same date-dependent one as
+  before (assumes the 2026-11 season is not over) and is unrelated.
+
 2026-11-15 (1)
 - Changed: War prediction star probabilities (CWL_LEAGUE_STAR_DISTRIBUTION) refreshed to the
   clashspot.net 2026-10 CWL season values (all 22 leagues, Legend to Bronze III); clashspot has no

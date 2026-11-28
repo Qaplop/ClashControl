@@ -36,7 +36,7 @@ from concurrent.futures import ProcessPoolExecutor, wait as _cf_wait, ALL_COMPLE
 from typing import Tuple, List, Dict, Any, Optional
 
 # ---------------------------------------------------------------------------
-# CWL league star distribution data (source: clashspot.net, 2026-10 season; 2026-11 had no data yet when refreshed on 2026-11-15)
+# CWL league star distribution data (source: clashspot.net, 2026-11 season, refreshed 2026-11-28)
 #
 # This dict's key set mirrors the current CoC league ladder — the actual single source of truth
 # for that ladder is clashcontrol/constants.py's CWL_LEAGUE_ORDER (used to derive
@@ -63,36 +63,36 @@ from typing import Tuple, List, Dict, Any, Optional
 # combined into p_0★ to produce [p_0★, p_1★, p_2★, p_3★] stored here.
 # ---------------------------------------------------------------------------
 CWL_LEAGUE_STAR_DISTRIBUTION: Dict[str, List[float]] = {
-    # Legend (2026-10 data: 14 groups, 112 clans)
-    "Legend League":       [0.0048, 0.0401, 0.2956, 0.6596],
-    # Titan leagues (2026-10 data)
-    "Titan League I":      [0.0048, 0.0317, 0.1988, 0.7647],
-    "Titan League II":     [0.0051, 0.0305, 0.1558, 0.8085],
-    "Titan League III":    [0.0090, 0.0421, 0.1835, 0.7654],
-    # Champion leagues (2026-10 data)
-    "Champion League I":   [0.0117, 0.0232, 0.0983, 0.8669],
-    "Champion League II":  [0.0115, 0.0302, 0.1217, 0.8367],
-    "Champion League III": [0.0191, 0.0417, 0.1598, 0.7794],
-    # Master leagues (2026-10 data)
-    "Master League I":     [0.0357, 0.0543, 0.2100, 0.7000],
-    "Master League II":    [0.0530, 0.0601, 0.2516, 0.6353],
-    "Master League III":   [0.0773, 0.0639, 0.2843, 0.5746],
-    # Crystal leagues (2026-10 data)
-    "Crystal League I":    [0.1192, 0.0689, 0.2929, 0.5189],
-    "Crystal League II":   [0.1760, 0.0730, 0.2714, 0.4795],
-    "Crystal League III":  [0.2474, 0.0749, 0.2285, 0.4492],
-    # Gold leagues (2026-10 data)
-    "Gold League I":       [0.3261, 0.0734, 0.1794, 0.4211],
-    "Gold League II":      [0.3946, 0.0700, 0.1360, 0.3994],
-    "Gold League III":     [0.4544, 0.0659, 0.1020, 0.3777],
-    # Silver leagues (2026-10 data)
-    "Silver League I":     [0.5111, 0.0598, 0.0752, 0.3539],
-    "Silver League II":    [0.5690, 0.0525, 0.0569, 0.3216],
-    "Silver League III":   [0.6559, 0.0385, 0.0361, 0.2695],
-    # Bronze leagues (2026-10 data)
-    "Bronze League I":     [0.7752, 0.0207, 0.0201, 0.1840],
-    "Bronze League II":    [0.8279, 0.0137, 0.0131, 0.1452],
-    "Bronze League III":   [0.8672, 0.0099, 0.0086, 0.1143],
+    # Legend (2026-11 data: 12 groups, 94 clans)
+    "Legend League":       [0.0035, 0.0343, 0.3162, 0.6460],
+    # Titan leagues (2026-11 data)
+    "Titan League I":      [0.0068, 0.0317, 0.2193, 0.7422],
+    "Titan League II":     [0.0053, 0.0321, 0.1762, 0.7865],
+    "Titan League III":    [0.0076, 0.0433, 0.2053, 0.7438],
+    # Champion leagues (2026-11 data)
+    "Champion League I":   [0.0114, 0.0276, 0.1121, 0.8489],
+    "Champion League II":  [0.0126, 0.0336, 0.1301, 0.8237],
+    "Champion League III": [0.0191, 0.0448, 0.1653, 0.7708],
+    # Master leagues (2026-11 data)
+    "Master League I":     [0.0359, 0.0583, 0.2165, 0.6893],
+    "Master League II":    [0.0553, 0.0635, 0.2550, 0.6263],
+    "Master League III":   [0.0799, 0.0664, 0.2850, 0.5686],
+    # Crystal leagues (2026-11 data)
+    "Crystal League I":    [0.1231, 0.0695, 0.2900, 0.5174],
+    "Crystal League II":   [0.1820, 0.0720, 0.2666, 0.4794],
+    "Crystal League III":  [0.2578, 0.0722, 0.2224, 0.4475],
+    # Gold leagues (2026-11 data)
+    "Gold League I":       [0.3391, 0.0698, 0.1734, 0.4177],
+    "Gold League II":      [0.4099, 0.0654, 0.1305, 0.3942],
+    "Gold League III":     [0.4687, 0.0611, 0.0976, 0.3726],
+    # Silver leagues (2026-11 data)
+    "Silver League I":     [0.5273, 0.0543, 0.0714, 0.3470],
+    "Silver League II":    [0.5864, 0.0468, 0.0524, 0.3144],
+    "Silver League III":   [0.6789, 0.0333, 0.0325, 0.2552],
+    # Bronze leagues (2026-11 data)
+    "Bronze League I":     [0.7952, 0.0176, 0.0174, 0.1699],
+    "Bronze League II":    [0.8400, 0.0127, 0.0118, 0.1355],
+    "Bronze League III":   [0.8719, 0.0090, 0.0081, 0.1109],
 }
 
 

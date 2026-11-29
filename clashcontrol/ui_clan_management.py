@@ -15,7 +15,7 @@ from typing import List, Dict, Any, Optional, Callable, Tuple, cast
 from clashcontrol.i18n import t
 from clashcontrol.cache_manager import CACHE
 from clashcontrol.emojis import BotEmojis
-from clashcontrol.ui_common import claim_action, lock_buttons, release_action, unlock_buttons
+from clashcontrol.ui_common import ExpiredSafeView, claim_action, lock_buttons, release_action, unlock_buttons
 
 
 def _view_guild_id(view: Any) -> Optional[int]:
@@ -321,7 +321,7 @@ def format_war_threshold_label(hours: float, guild_id: Optional[int] = None, use
             return f"{hours:.1f} " + t('ui_components.basic_config.threshold_time_4_hours', guild_id=guild_id, user_id=user_id).split()[-1]
 
 
-class ClanManagementView(discord.ui.View):
+class ClanManagementView(ExpiredSafeView):
     """
     Interactive view for clan management message showing clan selection and linking options.
     
@@ -3128,7 +3128,7 @@ CWL_CONFIG_CHANNEL_SLOTS: Tuple[ChannelSlotConfig, ...] = tuple(
 )
 
 
-class ChannelConfigurationView(discord.ui.View):
+class ChannelConfigurationView(ExpiredSafeView):
     """Generic view for configuring an arbitrary set of guild notification channels.
 
     Driven by a list of `ChannelSlotConfig` (default: registration + war notifications) —
@@ -3346,7 +3346,7 @@ class ChannelConfigurationView(discord.ui.View):
 # Language Configuration View
 # ============================================================================
 
-class LanguageConfigurationView(discord.ui.View):
+class LanguageConfigurationView(ExpiredSafeView):
     """View for configuring server language."""
     def __init__(
         self,
@@ -3478,7 +3478,7 @@ COMMON_TIMEZONES: List[Tuple[str, str]] = [
 ]
 
 
-class TimezoneConfigurationView(discord.ui.View):
+class TimezoneConfigurationView(ExpiredSafeView):
     """Server-timezone picker, opened via "Select Timezone" next to "Select Language" in Basic
     Config — same shape as LanguageConfigurationView above (a Select, auto-applies on pick).
 
@@ -3555,7 +3555,7 @@ class TimezoneConfigurationView(discord.ui.View):
                 logging.error(f"Failed to delete timezone config message: {e}")
 
 
-class NotificationThresholdConfigurationView(discord.ui.View):
+class NotificationThresholdConfigurationView(ExpiredSafeView):
     """View for configuring war notification time threshold."""
     
     THRESHOLD_OPTIONS = [
@@ -3685,7 +3685,7 @@ class NotificationThresholdConfigurationView(discord.ui.View):
                 logging.error(f"Failed to delete notification threshold config message: {e}")
 
 
-class RoleConfigurationView(discord.ui.View):
+class RoleConfigurationView(ExpiredSafeView):
     """
     View for configuring newbie and member roles for automatic assignment.
     
@@ -3995,7 +3995,7 @@ class RoleConfigurationView(discord.ui.View):
 CUSTODIAN_LIMIT = 5
 
 
-class CustodianConfigurationView(discord.ui.View):
+class CustodianConfigurationView(ExpiredSafeView):
     """
     View for configuring the Discord users @mentioned in one clan's channel war notification.
 
@@ -4305,7 +4305,7 @@ class AddClanFamilyModal(discord.ui.Modal, title="Add Clan or Family"):
         selection_view.selection_message = msg
 
 
-class RoleDeleteConfirmationView(discord.ui.View):
+class RoleDeleteConfirmationView(ExpiredSafeView):
     """Ephemeral confirmation view shown when disabling CoC or clan roles feature.
 
     Shows Confirm (delete & disable) and Cancel buttons.
@@ -4395,7 +4395,7 @@ class RoleDeleteConfirmationView(discord.ui.View):
                 pass
 
 
-class SelectClanFamilyDropdownView(discord.ui.View):
+class SelectClanFamilyDropdownView(ExpiredSafeView):
     """View with dropdown selector for multiple clan/family matches."""
     
     def __init__(self, parent_view: 'MemberClansConfigurationView', matching_families: List[Any], matching_clans: List[Any], interaction: discord.Interaction, timeout: int = 300):  # type: ignore[type-arg]
@@ -4517,7 +4517,7 @@ async def _handle_clan_role_changes_for_guild(
     }
 
 
-class ConfirmDeleteClanRolesView(discord.ui.View):
+class ConfirmDeleteClanRolesView(ExpiredSafeView):
     """
     Ephemeral confirmation view shown when clans are removed from a guild's member list.
 
@@ -4661,7 +4661,7 @@ async def add_member_clan(interaction: discord.Interaction, clan_tag: str) -> No
         await guild_role_manager.sync_all_roles_for_guild(guild, guild_id)
 
 
-class AddAsMemberClanView(discord.ui.View):
+class AddAsMemberClanView(ExpiredSafeView):
     """/subscribe's question for a clan that isn't a member clan yet: add it? A subscription and
     a member clan are independent (qaplop 2026-10-11) — a leaderboard of a friendly clan is fine."""
 
@@ -4718,7 +4718,7 @@ async def ask_add_as_member_clan(interaction: discord.Interaction, clan_tag: str
     )
 
 
-class MemberClansConfigurationView(discord.ui.View):
+class MemberClansConfigurationView(ExpiredSafeView):
     """
     View for configuring which clans and families grant the member role upon verification.
     
@@ -5268,7 +5268,7 @@ class MemberClansConfigurationView(discord.ui.View):
             logging.error(f"Error saving member clans configuration: {e}", exc_info=True)
 
 
-class CwlLineupRemovalConfirmView(discord.ui.View):
+class CwlLineupRemovalConfirmView(ExpiredSafeView):
     """Shown when MemberClansConfigurationView._on_apply() detects the pending clan/family
     removal would drop a clan that's still marked participating in an active CWL lineup.
     Confirm applies the member-clan change AND deactivates the clan in every affected
@@ -5349,7 +5349,7 @@ class CwlLineupRemovalConfirmView(discord.ui.View):
             pass
 
 
-class RemoveGuestClanView(discord.ui.View):
+class RemoveGuestClanView(ExpiredSafeView):
     """Families screen's "Remove Guest Clan" flow (2026-09-22, project owner's spec): pick a
     persisted CWL guest clan → confirm → result, all in ONE ephemeral message (Cardinal Rule 7).
 
@@ -5950,7 +5950,7 @@ async def add_clan_by_search(search_input: str, parent_view: Any, interaction: d
     return {"success": False, "message": "Too many matches", "show_selection": False}
 
 
-class EditFamilyView(discord.ui.View):
+class EditFamilyView(ExpiredSafeView):
     """View for editing a clan family - add/remove clans, rename."""
     
     def __init__(
@@ -6329,7 +6329,7 @@ class EditFamilyView(discord.ui.View):
         except Exception as e:
             logging.error(f"Error showing edit interface: {e}", exc_info=True)
 
-class ClanManagementLinkAccountView(discord.ui.View):
+class ClanManagementLinkAccountView(ExpiredSafeView):
     """
     Comprehensive account linking interface for clan management.
     
@@ -7004,7 +7004,7 @@ class ClanManagementLinkAccountView(discord.ui.View):
             logging.warning(f"Could not auto-refresh clan management message after linking: {refresh_error}")
 
 
-class ClanManagementUnlinkPlayerView(discord.ui.View):
+class ClanManagementUnlinkPlayerView(ExpiredSafeView):
     """
     Admin interface for unlinking a currently-linked player from their Discord
     account, opened from the clan management "Unlink Player" button.
@@ -7176,7 +7176,7 @@ class ClanManagementUnlinkPlayerView(discord.ui.View):
         await interaction.response.edit_message(content=confirm_text, view=confirm_view)
 
 
-class ClanManagementUnlinkPlayerConfirmView(discord.ui.View):
+class ClanManagementUnlinkPlayerConfirmView(ExpiredSafeView):
     """
     Confirmation dialog for an admin unlinking a linked player from clan management.
 
@@ -7315,7 +7315,7 @@ class ClanManagementUnlinkPlayerConfirmView(discord.ui.View):
             logging.warning(f"Could not auto-refresh clan management message after unlinking: {refresh_error}")
 
 
-class ClanManagementAdminOverrideView(discord.ui.View):
+class ClanManagementAdminOverrideView(ExpiredSafeView):
     """
     Confirmation dialog for clan management when admin tries to re-link a verified player.
     
@@ -7401,7 +7401,7 @@ class ClanManagementAdminOverrideView(discord.ui.View):
         self.stop()
 
 
-class AdminOverrideConfirmView(discord.ui.View):
+class AdminOverrideConfirmView(ExpiredSafeView):
     """
     Confirmation dialog for bot admin to override verified player security check.
     
@@ -7502,7 +7502,7 @@ class AdminOverrideConfirmView(discord.ui.View):
         
         self.stop()
 
-class ImportDataConfirmView(discord.ui.View):
+class ImportDataConfirmView(ExpiredSafeView):
     """
     Confirmation dialog for importing ClashPerk player data.
     
@@ -7636,7 +7636,7 @@ class ImportDataConfirmView(discord.ui.View):
         self.stop()
 
 
-class SwitchViewContinueView(discord.ui.View):
+class SwitchViewContinueView(ExpiredSafeView):
     """
     Prompt view asking user to switch ClashPerk view from 'Sorted by Name' to 'Sorted by Tag'.
     Used when duplicate player names are detected.
@@ -7809,7 +7809,7 @@ class SwitchViewContinueView(discord.ui.View):
         self.stop()
 
 
-class WelcomeMessageConfigView(discord.ui.View):
+class WelcomeMessageConfigView(ExpiredSafeView):
     """Ephemeral view for configuring the welcome message mode, clan-link selection and apply/ticket channel.
 
     Clan-link mode supports multi-selecting entire clan families and/or individual clans via

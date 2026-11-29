@@ -13,7 +13,7 @@ from typing import List, Dict, Callable, Any, Optional, Set, cast
 
 from clashcontrol.i18n import t  # type: ignore[reportUnusedImport]  # tests monkeypatch ui_registration.t
 from clashcontrol.cache_manager import CACHE
-from clashcontrol.ui_common import GenericSelectView, TrackedView, update_user_metadata_from_interaction
+from clashcontrol.ui_common import ExpiredSafeView, GenericSelectView, TrackedView, update_user_metadata_from_interaction
 from clashcontrol.ui_common import claim_action, lock_buttons
 from clashcontrol.ui_notifications import WarNotificationPromptView
 
@@ -1033,7 +1033,7 @@ class ApiTokenOwnershipModal(discord.ui.Modal, title="Prove Account Ownership"):
 
 
 
-class AccountManagementView(discord.ui.View):
+class AccountManagementView(ExpiredSafeView):
     """
     View for managing user's linked Clash of Clans accounts.
     
@@ -1750,7 +1750,7 @@ class AccountManagementView(discord.ui.View):
         await interaction.edit_original_response(content=overview_text, view=self)
 
 
-class UnlinkConfirmView(discord.ui.View):
+class UnlinkConfirmView(ExpiredSafeView):
     """
     Confirmation dialog for unlinking a player account.
     Shows Confirm and Cancel buttons inline.
@@ -1868,7 +1868,7 @@ class UnlinkConfirmView(discord.ui.View):
         await interaction.response.edit_message(content=overview_text, view=self.parent_view)
 
 
-class UnlinkAllConfirmView(discord.ui.View):
+class UnlinkAllConfirmView(ExpiredSafeView):
     """
     Confirmation dialog for unlinking every account a user has linked, in one shot.
     Shows Confirm and Cancel buttons inline, mirroring UnlinkConfirmView.
@@ -1950,7 +1950,7 @@ class UnlinkAllConfirmView(discord.ui.View):
         await interaction.response.edit_message(content=overview_text, view=self.parent_view)
 
 
-class ApiVerificationPromptView(discord.ui.View):
+class ApiVerificationPromptView(ExpiredSafeView):
     """
     View for prompting user to optionally verify with API token before registration.
     Shows two buttons: "Enter API token" and "Skip API verification".

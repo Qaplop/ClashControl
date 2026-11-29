@@ -19,7 +19,7 @@ from clashcontrol.config_audit import (
     STATUS_ICON, STEPS, STEPS_BY_ID, AuditStatus, StepResult, can_dismiss, run_audit, summary_text, what_text,
 )
 from clashcontrol.i18n import t  # type: ignore[attr-defined]
-from clashcontrol.ui_common import claim_action, release_action
+from clashcontrol.ui_common import ExpiredSafeView, claim_action, release_action
 
 #: Below Discord's 15-minute interaction-token lifetime (Pitfall 41): the timeout restarts on every
 #: click, and every click answers with an edit, so the latest token is always still valid.
@@ -139,7 +139,7 @@ def needs_attention(result: StepResult) -> bool:
     return result.status == AuditStatus.OFF and not result.data.get("dismissed")
 
 
-class SetupView(discord.ui.View):
+class SetupView(ExpiredSafeView):
     """``/setup``: overview ⇄ step detail (``selected``), and the guided setup (``guided``)
     that walks the steps in order. One ephemeral message, every click answers with one edit."""
 

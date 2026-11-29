@@ -23,7 +23,7 @@ import discord
 from clashcontrol.cache_manager import CACHE
 from clashcontrol.constants import CWL_LEAGUE_ORDER
 from clashcontrol.db_manager import CWL_RETENTION_MONTHS_NEW_GUILD
-from clashcontrol.ui_common import claim_action, lock_buttons, release_action
+from clashcontrol.ui_common import ExpiredSafeView, claim_action, lock_buttons, release_action
 
 # CoC's real league ladder, used for target_league_rank / preferred_league_rank pickers
 # throughout this feature (Phase 1's per-clan target tier, Phase 2's sign-up preference).
@@ -938,7 +938,7 @@ def _make_cwl_management_add_season_callback(view: discord.ui.View):
     return callback
 
 
-class CwlCarryOverPromptView(discord.ui.View):
+class CwlCarryOverPromptView(ExpiredSafeView):
     """Yes/No prompt shown by "Add New Season" when a previous season has participating clans
     to offer as a template (Phase E.4). Carry-over logic lives exclusively here — never in
     "Configure Participating Clans"/the web Activity, per the project owner's explicit
@@ -1327,7 +1327,7 @@ def _make_cwl_management_coordinators_callback(view: discord.ui.View):
     return callback
 
 
-class CwlCoordinatorConfigurationView(discord.ui.View):
+class CwlCoordinatorConfigurationView(ExpiredSafeView):
     """Tracker #0046 — standing (season-independent) per-clan CWL Coordinators: up to
     CWL_COORDINATOR_LIMIT Discord users per clan, any member of the guild (not restricted to
     that clan's own roster — project owner's spec), persisted independent of any one season so
@@ -1852,7 +1852,7 @@ class CwlCoordinatorConfigurationView(discord.ui.View):
         await interaction.edit_original_response(content=self.build_content(msg), view=self)
 
 
-class CwlCoordinatorRoleConfigurationView(discord.ui.View):
+class CwlCoordinatorRoleConfigurationView(ExpiredSafeView):
     """Tracker #0086 (and #0088's "wir haben bereits eine Koordinatoren-Rolle") — links an
     EXISTING guild role to CWL coordinator status, so a server whose coordinator channels are
     already gated behind their own role gets that role kept in sync automatically.
@@ -2163,7 +2163,7 @@ class CwlCoordinatorRoleConfigurationView(discord.ui.View):
             await warn_missing_permissions(interaction, features={"cwl_coordinator_role"})
 
 
-class CwlDeleteSeasonConfirmView(discord.ui.View):
+class CwlDeleteSeasonConfirmView(ExpiredSafeView):
     """Confirm/cancel dialog for deleting a CWL event outright, mirroring
     ui_registration.py's UnlinkConfirmView. Mainly for testing/starting over — deletion
     cascades to cwl_event_clans/cwl_signups/cwl_assignments (ON DELETE CASCADE).
@@ -2373,7 +2373,7 @@ async def send_dev_dm_guard_report(interaction: discord.Interaction, guild_id: i
             return
 
 
-class CwlStartEnrollmentConfirmView(discord.ui.View):
+class CwlStartEnrollmentConfirmView(ExpiredSafeView):
     """Confirm/cancel dialog for Start Enrollment, mirroring CwlDeleteSeasonConfirmView — this
     action sends real DMs to real members (the template-copy confirm/opt-out blast) and seeds
     cwl_signups, so it's deliberately not a single-click action."""
@@ -2571,7 +2571,7 @@ def _make_cwl_management_remind_pending_callback(view: discord.ui.View):
     return callback
 
 
-class CwlNotifyNewMembersConfirmView(discord.ui.View):
+class CwlNotifyNewMembersConfirmView(ExpiredSafeView):
     """Confirm/cancel dialog for rule h's "Notify New Pool Members" (2026-08-18,
     CWL_ENROLLMENT_PLAYER_POOL_REDESIGN_PLAN.md) — sends real DMs, so not a single-click action,
     mirroring CwlStartEnrollmentConfirmView's own shape exactly."""
@@ -2744,7 +2744,7 @@ def _make_cwl_management_send_updates_callback(view: discord.ui.View):
     return callback
 
 
-class CwlSendRosterUpdatesConfirmView(discord.ui.View):
+class CwlSendRosterUpdatesConfirmView(ExpiredSafeView):
     """Confirm/cancel dialog for "Send Roster Updates" — trigger (c) of the three the spec asks for
     (2026-08-30). Structurally identical to CwlAnnounceRostersConfirmView; the two are deliberately
     separate views rather than one parameterised one, because their summaries report genuinely
@@ -2828,7 +2828,7 @@ class CwlSendRosterUpdatesConfirmView(discord.ui.View):
         )
 
 
-class CwlPendingUpdatesDmView(discord.ui.View):
+class CwlPendingUpdatesDmView(ExpiredSafeView):
     """The single-button view on the "you closed the board with unsent updates" DM (trigger (b),
     2026-08-30). Session-scoped rather than persistent: a DM whose button silently dies after a
     bot restart is fine here, because the Hub's own highlighted button (trigger (c)) is the durable
@@ -2917,7 +2917,7 @@ def _format_cwl_dm_issue_lines(result: Dict[str, Any], guild_id: int) -> str:
     return issues
 
 
-class CwlAnnounceRostersConfirmView(discord.ui.View):
+class CwlAnnounceRostersConfirmView(ExpiredSafeView):
     """Confirm/cancel dialog for "Announce Rosters" — sends real DMs to every assigned player, so
     never a single-click action. Structurally identical to CwlRemindPendingConfirmView /
     CwlNotifyNewMembersConfirmView, including their double-click guard: buttons disabled +
@@ -3088,7 +3088,7 @@ class CwlAnnounceRostersConfirmView(discord.ui.View):
         )
 
 
-class CwlRemindPendingConfirmView(discord.ui.View):
+class CwlRemindPendingConfirmView(ExpiredSafeView):
     """Confirm/cancel dialog for tracker #0038's "Remind Pending" action — sends real DMs, so not
     a single-click action, mirroring CwlNotifyNewMembersConfirmView's own shape exactly (including
     its double-click guard: buttons disabled + edit_message() before the long-running send)."""
@@ -3194,7 +3194,7 @@ class CwlRemindPendingConfirmView(discord.ui.View):
             pass
 
 
-class CwlOpenEnrollmentView(discord.ui.View):
+class CwlOpenEnrollmentView(ExpiredSafeView):
     """One-button follow-up shown on Start Enrollment's completion message (2026-08-16,
     live-testing feedback, project owner's spec: "when starting the enrollment process the 'Teams
     Management' view should be opened automatically after the enrollment start is finished").
@@ -3988,7 +3988,7 @@ async def notify_cwl_clan_shared(
         await _post_cwl_shared_clan_notice(int(other_guild_id), other_message, None)
 
 
-class CwlHelpView(discord.ui.View):
+class CwlHelpView(ExpiredSafeView):
     """Ephemeral two-layer help for the whole CWL workflow (tracker #0080): a compact overview of
     the four phases first, with a toggle button that swaps in a fuller step-by-step breakdown for
     anyone who wants it, and back again. Purely informational — nothing here reads or writes guild
@@ -4037,7 +4037,7 @@ class CwlHelpView(discord.ui.View):
 # CwlManagementHubView — entry point (b): dedicated anchored admin message
 # ---------------------------------------------------------------------------
 
-class CwlManagementHubView(discord.ui.View):
+class CwlManagementHubView(ExpiredSafeView):
     """Persistent, permanently-anchored admin message toggling between the cwl_settings and
     cwl_management screens — structurally parallel to the (Phase 2) Personal CWL Hub, but
     admin-only. Registered once via QBcore.bot.add_view(CwlManagementHubView()) in
@@ -4207,7 +4207,7 @@ async def build_cwl_player_hub_content_and_view(channel: Any, guild_id_int: int)
     return "", view, embed
 
 
-class CwlPlayerHubView(discord.ui.View):
+class CwlPlayerHubView(ExpiredSafeView):
     """Persistent per-guild anchored message, player-facing counterpart to
     CwlManagementHubView — plans/cwl-personal-hub.md Phase 5b. Holds no per-guild instance state
     (one instance serves every guild concurrently, the same generic-dispatch constraint

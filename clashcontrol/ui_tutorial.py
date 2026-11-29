@@ -16,7 +16,7 @@ from clashcontrol.tutorial import (
     STEP_IDS, STEPS, STEPS_BY_ID, TutorialStep, get_progress, is_step_done, next_step_id,
     resolve_tutorial_guild, save_progress,
 )
-from clashcontrol.ui_common import claim_action, release_action
+from clashcontrol.ui_common import ExpiredSafeView, claim_action, release_action
 
 #: Below the 15-minute interaction-token lifetime (Pitfall 41); every click answers with an edit.
 TUTORIAL_VIEW_TIMEOUT_SECONDS = 600
@@ -81,7 +81,7 @@ async def replace_open_message(user_id: str, delete: Optional[Callable[[], Await
             logging.debug(f"[TUTORIAL] Could not remove the previous tutorial message of user {user_id}: {e}")
 
 
-class TutorialView(discord.ui.View):
+class TutorialView(ExpiredSafeView):
     """Step pages: Back / Next (Finish) / Start over, plus the step's real flows."""
 
     def __init__(self, user_id: str, guild_id: Optional[int], step_id: str, welcome_back: bool = False) -> None:
@@ -190,7 +190,7 @@ class TutorialView(discord.ui.View):
                 logging.debug(f"[TUTORIAL] Could not disable expired tutorial view: {e}")
 
 
-class ContinueTutorialView(discord.ui.View):
+class ContinueTutorialView(ExpiredSafeView):
     """The "continue" button under the reaction to a completed command step."""
 
     def __init__(self, interaction: discord.Interaction) -> None:

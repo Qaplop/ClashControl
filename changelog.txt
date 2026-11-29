@@ -1,6 +1,18 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-11-29 (1)
+- Fixed: tracker #0160 - an expired interaction (10062 "Unknown interaction", a transient Discord/
+  network delay before our first response) on any button/select of the CWL, clan-management,
+  registration, tracker, tutorial, notification and /setup views was logged as an ERROR with a
+  full traceback (2026-11-28 23:46: CWL coordinator-role Save, the only ERROR of the day and thus
+  the daily summary's "Fehler: 1"). New shared base ExpiredSafeView (ui_common) logs it as INFO;
+  all ui_* views now derive from it (TrackedView already did via it). The rest of 2026-11-28's
+  summary needed no code change: the 25 send_short_leaderboard 403s are one channel missing
+  "send_messages" (already hourly-throttled, #0150/#0156), LOOP-LAG/gateway counts match the
+  previous week, build 207 itself changed only star probabilities.
+  Files: clashcontrol/ui_common.py, ui_*.py, QBcore.py, tests/unit/test_tracker_0160_expired_interaction.py. Build 208.
+
 2026-11-28 (1)
 - Changed: War prediction star probabilities (CWL_LEAGUE_STAR_DISTRIBUTION) updated from the
   clashspot.net 2026-10 values to the 2026-11 CWL season statistics (all 22 leagues, Legend to

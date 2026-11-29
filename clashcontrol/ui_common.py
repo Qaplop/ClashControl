@@ -75,7 +75,29 @@ async def update_user_metadata_from_interaction(interaction: discord.Interaction
         logging.debug(f"Failed to update user metadata from interaction: {e}")
 
 
-class TrackedView(discord.ui.View):
+class ExpiredSafeView(discord.ui.View):
+    """Base for every View whose buttons/selects call the Discord API.
+
+    `on_error()` downgrades `discord.NotFound` 10062 ("Unknown interaction": the token expired
+    before our first response, a transient Discord/network delay or a click after the 3 s
+    window) to an INFO line. Left to discord.py it is a full ERROR traceback, which lands in
+    the daily error summary although nothing is wrong on our side (tracker #0160: one Save click
+    on CwlCoordinatorRoleConfigurationView was the only ERROR of 2026-11-28). Everything else
+    still propagates via `super().on_error()`. A view that needs its own `on_error` calls super().
+    """
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception, item: discord.ui.Item) -> None:  # type: ignore[type-arg, override]
+        """Suppress 'Unknown interaction' (10062) errors from expired tokens; re-raise anything else."""
+        if isinstance(error, discord.NotFound) and error.code == 10062:
+            logging.info(
+                f"[{type(self).__name__}] Expired interaction for '{getattr(item, 'label', item)}' "
+                f"(10062) — user likely clicked after the 3-second window"
+            )
+            return
+        await super().on_error(interaction, error, item)
+
+
+class TrackedView(ExpiredSafeView):
     """Base View for the common "tracked temporary message" pattern.
 
     Consolidates two behaviors that were previously copy-pasted across 7+ views in
@@ -88,10 +110,7 @@ class TrackedView(discord.ui.View):
     1. `self.message`: set this to the sent `discord.Message` after posting the view.
        `on_timeout()` deletes it automatically — best-effort, any delete failure
        (already deleted, missing permissions, etc.) is swallowed.
-    2. `on_error()`: suppresses `discord.NotFound` code 10062 ("Unknown interaction" —
-       the token expired, typically because the user clicked after Discord's 3-second
-       response window) as an INFO log instead of letting it propagate as an error;
-       everything else still propagates via `super().on_error()`.
+    2. `on_error()`: inherited from `ExpiredSafeView` (10062 suppressed as an INFO log).
 
     Subclasses needing extra timeout/error behavior should override and call `super()`
     to keep this shared cleanup/suppression rather than re-implementing it inline.
@@ -106,16 +125,6 @@ class TrackedView(discord.ui.View):
                 await self.message.delete()
             except Exception:
                 pass
-
-    async def on_error(self, interaction: discord.Interaction, error: Exception, item: discord.ui.Item) -> None:  # type: ignore[type-arg, override]
-        """Suppress 'Unknown interaction' (10062) errors from expired tokens; re-raise anything else."""
-        if isinstance(error, discord.NotFound) and error.code == 10062:
-            logging.info(
-                f"[{type(self).__name__}] Expired interaction for '{getattr(item, 'label', item)}' "
-                f"(10062) — user likely clicked after the 3-second window"
-            )
-            return
-        await super().on_error(interaction, error, item)
 
 
 class GenericSelectView(TrackedView):

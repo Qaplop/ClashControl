@@ -36,7 +36,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, cast
 import discord
 
 from clashcontrol.i18n import t as _t_localized
-from clashcontrol.ui_common import claim_action, lock_buttons, unlock_buttons
+from clashcontrol.ui_common import ExpiredSafeView, claim_action, lock_buttons, unlock_buttons
 
 
 def t(key: str, **kwargs: Any) -> str:
@@ -193,7 +193,7 @@ def _lang_guild_id(item: Dict[str, Any]) -> Optional[int]:
     return int(item["guild_id"]) if item.get("guild_id") else None
 
 
-class BotSetupView(discord.ui.View):
+class BotSetupView(ExpiredSafeView):
     """`/admin -> Bot Setup`: configure the two bot-wide tracker channels (bug/feature reports,
     manual test cases) plus the runtime enabled/disabled flag. Edits a single message in place,
     mirroring ChannelConfigurationView's idiom in ui_clan_management.py (plan §2.1). Short-lived,
@@ -788,7 +788,7 @@ class TrackerItemModal(discord.ui.Modal, title="Report an item"):
         draft.touch()
 
 
-class TrackerDraftView(discord.ui.View):
+class TrackerDraftView(ExpiredSafeView):
     """Ephemeral draft preview shown after modal submit — Edit / Add attachments / Submit /
     Discard (plan §2.2 point 2). Short-lived, session-scoped, not restart-safe by design (an
     abandoned draft simply expires — nothing was persisted to the DB yet).
@@ -2157,7 +2157,7 @@ async def _consume_once(view: discord.ui.View, interaction: discord.Interaction)
     return True
 
 
-class TrackerStatusSelectView(discord.ui.View):
+class TrackerStatusSelectView(ExpiredSafeView):
     """Admin-only status dropdown opened by the Status button (plan §2.3, §4.2)."""
 
     def __init__(self, item_number: int, current_status: str, user_id: str, guild_id: Optional[int]):
@@ -2805,7 +2805,7 @@ async def _post_item_done_confirmation_passive(item: Dict[str, Any], actor_id: s
         logging.warning(f"[TRACKER] Failed to DM item-done prompt to {actor_id} for item #{item['item_number']}: {e}")
 
 
-class ConfirmItemDoneView(discord.ui.View):
+class ConfirmItemDoneView(ExpiredSafeView):
     """Short-lived, session-scoped Yes/No prompt offered once a test-case set's message has
     been archived (naturally or via the manual "Move to Done" action) and the linked item isn't
     already terminal (tracker item #0015 follow-up, 2026-08-22). Not restart-safe by design —
@@ -3135,7 +3135,7 @@ def testcase_prompt_text(case: Dict[str, Any], guild_id: Optional[int]) -> str:
              description=str(case["description"])[:1700])
 
 
-class TrackerTestCaseActionPrompt(discord.ui.View):
+class TrackerTestCaseActionPrompt(ExpiredSafeView):
     """Pass / Fail for the one case picked in TrackerTestCaseActionSelect (ephemeral, only for
     whoever picked it). Offers only the action that changes the case's state -- a passed case
     can only fail and vice versa, same "undo a mistake" rule as before."""
@@ -3269,7 +3269,7 @@ async def _edit_to_testcases_moved_message(
     await interaction.edit_original_response(content=text, view=view)
 
 
-class ConfirmForceMoveView(discord.ui.View):
+class ConfirmForceMoveView(ExpiredSafeView):
     """Yes/No guard shown by TrackerTestMoveDoneButton when cases are still unchecked (tracker
     item #0015 follow-up, point 4, 2026-08-22). Not restart-safe by design, same as
     ConfirmItemDoneView."""

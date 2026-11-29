@@ -13,7 +13,7 @@ from typing import List, Dict, Any, Optional, cast
 from clashcontrol.i18n import t
 from clashcontrol.cache_manager import CACHE
 from clashcontrol.emojis import BotEmojis
-from clashcontrol.ui_common import TrackedView
+from clashcontrol.ui_common import ExpiredSafeView, TrackedView
 from clashcontrol.ui_common import claim_action, lock_buttons, unlock_buttons
 
 
@@ -1047,7 +1047,7 @@ class RemoveBuddyView(TrackedView):
 
 
 
-class NotificationSettingsView(discord.ui.View):
+class NotificationSettingsView(ExpiredSafeView):
     """
     Unified notification settings interface for clan-wide or user-specific configuration.
     

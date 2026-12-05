@@ -1,6 +1,11 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-12-05 (2)
+- Changed: README now states the Python version the project is tested with as 3.14.10 (was 3.14.5);
+  dev machine and its venv moved to 3.14.10, matching PROD. Docs-only, no BOT_BUILD bump.
+  File: README.md.
+
 2026-12-05 (1)
 - Fixed: tests/unit/test_config_audit.py::TestStepCwlSeason::test_sign_up_window began failing once the
   pinned 2026-11 season ended in real time: check_cwl_season() takes `now`, but its phase lookup

@@ -7,7 +7,7 @@ A powerful, modular Discord bot designed for Clash of Clans clan management, fea
 - **discord.py**: 2.7.1
 - **coc.py**: 4.0.0
 - **aiosqlite**: 0.22.1
-- **Python**: 3.14 or higher (tested with 3.14.5)
+- **Python**: 3.14 or higher (tested with 3.14.10)
 
 ## 🌟 Features
 
@@ -92,7 +92,7 @@ A powerful, modular Discord bot designed for Clash of Clans clan management, fea
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Python 3.14 or higher (tested with 3.14.5 — see Library Versions above; the codebase relies
+- Python 3.14 or higher (tested with 3.14.10 — see Library Versions above; the codebase relies
   on 3.14-specific event-loop-policy behavior on Windows)
 - Discord bot token ([create one here](https://discord.com/developers/applications))
 - Clash of Clans API credentials ([get them here](https://developer.clashofclans.com))
@@ -401,7 +401,7 @@ missing one, and its re-authorize link requests exactly that set.
 
 ### Production Server
 - **Platform**: Any standard Linux/Windows machine (e.g., physical or virtual, Ubuntu)
-- **Python Version**: 3.14 or higher (tested with 3.14.5)
+- **Python Version**: 3.14 or higher (tested with 3.14.10)
 - **Mode**: Set environment to use global commands
 - **Logs**: `data/logs/clashcontrol.log` in your installation directory
 - **CWL Clan-Config Activity bridge** (optional): if `WEB_BRIDGE_PORT`/`WEB_BRIDGE_SECRET` are

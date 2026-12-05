@@ -803,7 +803,7 @@ def render_leaderboard(
             th_level = p.get("TH_lvl", 0)  # type: ignore[misc]
             players_by_th[th_level].append(p)  # type: ignore[misc]
         
-        # Sort TH levels in descending order (TH18 first)
+        # Sort TH levels in descending order (highest TH first)
         sorted_th_levels = sorted(players_by_th.keys(), reverse=True)  # type: ignore[misc]
         
         first_th_group = True

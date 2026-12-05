@@ -94,6 +94,18 @@ class TestMissingFields:
         assert stats["#P1"]["TH_lvl"] == 0
 
     @pytest.mark.smoke
+    def test_townhall_19_round_trips(self, tmp_path: Path) -> None:
+        member = make_war_json_member(tag="#P1")
+        member["townhall"] = 19
+
+        war = make_war_json(clan_members=[member])
+        fp = tmp_path / "war.json"
+        fp.write_text(json.dumps(war), encoding="utf-8")
+
+        stats = _load_war_data("#CLAN1", json_file_path=str(fp))
+        assert stats["#P1"]["TH_lvl"] == 19
+
+    @pytest.mark.smoke
     def test_no_attacks_key_still_works(self, tmp_path: Path) -> None:
         member = make_war_json_member(tag="#P1")
         member.pop("attacks", None)

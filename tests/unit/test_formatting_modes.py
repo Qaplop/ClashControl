@@ -234,6 +234,24 @@ class TestRenderLeaderboardGroupedByTH:
         th12_pos = result.index("TH12:")
         assert th17_pos < th12_pos  # TH17 appears before TH12
 
+    @pytest.mark.smoke
+    def test_avgstarsbyth_lists_th19_first(self) -> None:
+        from clashcontrol.formatting import render_leaderboard
+
+        players = _stats_dict(
+            make_player_stats(tag="#P1", name="Mid", th=17, stars=4, attacks=2),
+            make_player_stats(tag="#P2", name="Top", th=19, stars=6, attacks=2),
+        )
+        result = render_leaderboard(
+            clan_tag="#C",
+            clan_name="Clan",
+            month_label="",
+            war_info_line="",
+            stats_by_player=players,
+            mode="avgstarsbyth",
+        )
+        assert result.index("TH19:") < result.index("TH17:")
+
 
 class TestRenderLeaderboardSorting:
     """Verify sort order for specific modes."""

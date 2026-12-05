@@ -135,6 +135,11 @@
     "source": "TH18.webp"
   },
   {
+    "attr": "TH19",
+    "name": "TH19",
+    "source": "TH19.webp"
+  },
+  {
     "attr": "HERO_KING",
     "name": "hero_king",
     "source": "Hero_King.webp"

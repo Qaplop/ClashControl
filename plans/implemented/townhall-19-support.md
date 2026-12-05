@@ -1,6 +1,6 @@
 # Town Hall 19 support — complete to-do list
 
-**Status:** OUTSTANDING (analysis only, nothing implemented yet)
+**Status:** IMPLEMENTED 2026-12-05 (Build 209). A1-A3, B, C, F1/F2 done; icon verified on DEV via /whois. Not verified: remaining D-items (register/poll/war with a TH19 account), Part E (check TH19 release notes for new hero/equipment), F7 tracker test case (no tracker item known).
 **Analysed:** 2026-12-05, whole repo (`*.py`, `activity/`, `clashcontrol/docs`, README, translations, tests).
 **Method:** repo-wide search for `town_hall`, `townhall`, `TH_lvl`, `th_level`, `TH{nn}`, `BotEmojis.THxx`, `18`
 near TH context, hero/equipment tables, docs mentioning TH ranges.

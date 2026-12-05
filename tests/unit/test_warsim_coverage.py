@@ -143,6 +143,14 @@ class TestThStarProbabilitiesAllBranches:
         assert probs[3] >= expected_3star_min
         assert abs(sum(probs) - 1.0) < 1e-9
 
+    @pytest.mark.parametrize("att,dfn", [(19, 18), (19, 19), (18, 19), (19, 16), (19, 14)])
+    def test_th19_matches_difference_table(self, att: int, dfn: int):
+        """The model depends only on attacker_th - defender_th, so TH19 pairs equal the same-diff rows."""
+        probs = th_star_probabilities(att, dfn)
+        assert all(p >= 0 for p in probs)
+        assert abs(sum(probs) - 1.0) < 1e-9
+        assert probs == th_star_probabilities(14 + (att - dfn), 14)
+
 
 # ---------------------------------------------------------------------------
 # simulate_attacks_dynamic

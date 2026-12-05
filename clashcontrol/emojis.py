@@ -90,6 +90,8 @@ class BotEmojis(metaclass=_ResolvingEmojiMeta):
     TH16 = "<:TH16:1470128189111009382>"
     TH17 = "<:TH17:1470128119833821487>"
     TH18 = "<:TH18:1470128059771257115>"
+    # TH19 has no guild emoji: unicode fallback until the application emoji is uploaded.
+    TH19 = "🏰"
 
     # Heroes
     HERO_KING = "<:hero_king:1470127404973428880>"

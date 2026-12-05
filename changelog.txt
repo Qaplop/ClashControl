@@ -1,6 +1,16 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-12-05 (3)
+- Added: Town Hall 19 groundwork. New `MAX_TH_LEVEL = 19` (clashcontrol/constants.py); the CWL
+  skill-factor debug output's "vs top TH" column used a hard-coded 18 and now follows it (label
+  `vs19`). TH docstrings/comments updated (1-19). Tests: TH19 star-probability pairs, TH19 CSV
+  round-trip, TH19-first leaderboard grouping. TH19 emoji added: master art icons/TH19.webp, manifest entry,
+  BotEmojis.TH19 (unicode fallback until the bot uploads it on next start), generated icons/emoji/TH19.webp;
+  guard test fails if MAX_TH_LEVEL outgrows the emoji set. Plan: plans/townhall-19-support.md.
+  Files: QBhelperfunctions.py, QBwarsim.py, QBcsvhandling.py, QBcore.py, clashcontrol/constants.py,
+  clashcontrol/formatting.py, clashcontrol/emojis.py, clashcontrol/icons/emoji_manifest.json. 4060 tests pass. Build 209.
+
 2026-12-05 (2)
 - Changed: README now states the Python version the project is tested with as 3.14.10 (was 3.14.5);
   dev machine and its venv moved to 3.14.10, matching PROD. Docs-only, no BOT_BUILD bump.

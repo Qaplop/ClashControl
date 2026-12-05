@@ -107,6 +107,12 @@ CWL_WAR_EXPIRY_DAYS = 60
 
 WAR_END_NOTIFICATION_HOURS_BEFORE = 4
 
+MAX_TH_LEVEL = 19
+"""Highest Town Hall level ClashControl supports (Town Hall 19, 2026-12-05). The only TH-specific
+data in the bot is the TH emoji set (`BotEmojis.TH01..THnn`) and the CWL skill-factor debug output's
+"vs top TH" column. When a new Town Hall ships: bump this, then add the TH emoji (master art +
+`emoji_manifest.json` + `BotEmojis` line + `npm run build:emoji`). plans/implemented/townhall-19-support.md"""
+
 WAR_SUMMARY_UNKNOWN = -1
 """Marker value "data not available" in a numeric war_summary column (2026-09-26).
 

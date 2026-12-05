@@ -307,8 +307,8 @@ def th_star_probabilities(attacker_th: int, defender_th: int, cwl_league: Option
         empirical data, while the delta preserves the directional effect of TH gaps.
 
     Args:
-        attacker_th: Attacking player's town hall level (1–16).
-        defender_th: Defending player's town hall level (1–16).
+        attacker_th: Attacking player's town hall level (1–19).
+        defender_th: Defending player's town hall level (1–19).
         cwl_league:  Optional CoC API CWL league name, e.g. "Crystal League I".
                      When None (default), falls back to the pure TH-diff model.
 

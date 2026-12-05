@@ -42,6 +42,7 @@ from clashcontrol.config import CONFIG
 from clashcontrol.formatting import MODE_REGISTRY, DEFAULT_MODE, RAID_MODES  # type: ignore[attr-defined]
 from clashcontrol.constants import (
     DISCORD_MESSAGE_MAX_LENGTH,
+    MAX_TH_LEVEL,
     PASSIVE_CLAN_REFRESH_INTERVAL_DAYS,
     SECONDS_PER_HOUR,
     SECONDS_PER_MINUTE,
@@ -1786,14 +1787,14 @@ async def _cwl_compute_skill_factors(
                         _avg_def_d = _sum_def_d / _atk_d if _atk_d else _th_d
                         _std_p3 = _th_probs_fn(_th_d, _th_d, _used_league)[3]
                         _adj_p3 = _th_skill_fn(_th_d, _th_d, _used_league, _sf)[3]
-                        _vs18_p3 = _th_skill_fn(_th_d, 18, _used_league, _sf)[3]
+                        _vs18_p3 = _th_skill_fn(_th_d, MAX_TH_LEVEL, _used_league, _sf)[3]  # OUTDATED name: "vs18" = vs top TH (now MAX_TH_LEVEL)
                         _arrow = "↑" if _sf >= 1.0 else "↓"
                         _rows.append(
                             f"`{_pname_d[:16]:<16}` TH{_th_d:>2}  "
                             f"{_atk_d:>2} atk / Øth {_avg_def_d:.2f} / {_stars_d:>2}⭐  "
                             f"factor {_arrow}{_sf:.2f}x  "
                             f"3★ {int(_std_p3*100)}%→{int(_adj_p3*100)}%  "
-                            f"vs18: {int(_vs18_p3*100)}%"
+                            f"vs{MAX_TH_LEVEL}: {int(_vs18_p3*100)}%"
                         )
                     _opp_tags_dbg = set(_dbg_opp_stats.keys())
                     if _dbg_opp_clan_order or _opp_tags_dbg:
@@ -1810,14 +1811,14 @@ async def _cwl_compute_skill_factors(
                             _avg_def_o = _sum_def_o / _atk_o if _atk_o else _th_o
                             _std_p3_o = _th_probs_fn(_th_o, _th_o, _used_league)[3]
                             _adj_p3_o = _th_skill_fn(_th_o, _th_o, _used_league, sf)[3]
-                            _vs18_p3_o = _th_skill_fn(_th_o, 18, _used_league, sf)[3]
+                            _vs18_p3_o = _th_skill_fn(_th_o, MAX_TH_LEVEL, _used_league, sf)[3]  # OUTDATED name: "vs18" = vs top TH (now MAX_TH_LEVEL)
                             _arrow_o = "↑" if sf >= 1.0 else "↓"
                             return (
                                 f"`{_pname_o[:16]:<16}` TH{_th_o:>2}  "
                                 f"{_atk_o:>2} atk / Øth {_avg_def_o:.2f} / {_stars_o:>2}⭐  "
                                 f"factor {_arrow_o}{sf:.2f}x  "
                                 f"3★ {int(_std_p3_o*100)}%→{int(_adj_p3_o*100)}%  "
-                                f"vs18: {int(_vs18_p3_o*100)}%"
+                                f"vs{MAX_TH_LEVEL}: {int(_vs18_p3_o*100)}%"
                             )
                         if _dbg_opp_clan_order:
                             # Grouped by clan — only current and future rounds.

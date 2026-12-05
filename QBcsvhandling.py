@@ -120,7 +120,7 @@ class WarStatsDict(TypedDict):
         Date (str): War start date in ISO format
         Player (str): Player display name
         PlayerID (str): Permanent player identifier
-        TH_lvl (int): Townhall level (0-18, 0=unknown)
+        TH_lvl (int): Townhall level (0-19, 0=unknown)
         Stars (int): War stars earned
         Attacks (int): Number of attacks performed
         Missed_Attacks (int): Number of attacks not used

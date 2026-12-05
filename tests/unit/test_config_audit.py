@@ -687,6 +687,19 @@ class TestStepCwlSeason:
     IN_WINDOW = _dt(2026, 10, 25, 12, tzinfo=_tz.utc)    # next season 2026-11
     BEFORE = _dt(2026, 10, 5, 12, tzinfo=_tz.utc)
 
+    @pytest.fixture(autouse=True)
+    def _frozen_phase_clock(self, monkeypatch):
+        """check_cwl_season() takes `now`, but its phase lookup (resolve_cwl_phase ->
+        is_cwl_event_active_or_upcoming) falls back to the REAL clock, so once the pinned 2026-11
+        season was over in real time, test_sign_up_window read "season 2026-11 is over" instead of
+        "Setup" (2026-12-05). Default that clock to IN_WINDOW; calls passing `now` are unaffected."""
+        from clashcontrol import QBdiscocmdshelper_cwl as cwl
+        real = cwl.is_cwl_event_active_or_upcoming
+        monkeypatch.setattr(
+            cwl, "is_cwl_event_active_or_upcoming",
+            lambda event, now=None: real(event, now or self.IN_WINDOW),
+        )
+
     def _db(self, monkeypatch, events=None, clans=None):
         monkeypatch.setattr(CACHE, "db_manager", FakeCwlDb(events, clans))
 

@@ -1,6 +1,16 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-12-05 (1)
+- Fixed: tests/unit/test_config_audit.py::TestStepCwlSeason::test_sign_up_window began failing once the
+  pinned 2026-11 season ended in real time: check_cwl_season() takes `now`, but its phase lookup
+  (resolve_cwl_phase -> is_cwl_event_active_or_upcoming) falls back to the real clock, so the summary
+  read "season 2026-11 is over" instead of "Setup". The class now defaults that clock to the test's
+  pinned date (autouse fixture). Test-only, no BOT_BUILD bump. (Production passes the real clock
+  everywhere, so no runtime bug.) Also bumped requirements.txt to the installed versions (pytest
+  9.2.0, pytest-asyncio 1.5.0, python-dotenv 1.2.4, tzdata 2026.6, wcwidth 0.9.6, orjson>=3.13.0).
+  Files: tests/unit/test_config_audit.py, requirements.txt. 4051 tests pass.
+
 2026-11-29 (1)
 - Fixed: tracker #0160 - an expired interaction (10062 "Unknown interaction", a transient Discord/
   network delay before our first response) on any button/select of the CWL, clan-management,

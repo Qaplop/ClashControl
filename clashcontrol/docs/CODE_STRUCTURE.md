@@ -662,6 +662,7 @@ all rebuild/button-handler paths so the reference is never lost.
 - Time conversions (seconds per minute/hour/day)
 - All numeric thresholds and magic numbers
 - Used by 6+ modules to eliminate hardcoded values
+- `MAX_TH_LEVEL` (19): highest supported Town Hall; guarded by `tests/unit/test_emojis.py` (every TH level up to it needs a `BotEmojis.THnn`, manifest entry, master art and generated WebP). The only other TH-specific code is the CWL skill-debug "vs top TH" column.
 
 🟫 clashcontrol/exceptions.py
 - Custom exception hierarchy (21 exception classes)

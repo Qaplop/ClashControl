@@ -10,6 +10,8 @@ Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but
   guard test fails if MAX_TH_LEVEL outgrows the emoji set. Plan: plans/townhall-19-support.md.
   Files: QBhelperfunctions.py, QBwarsim.py, QBcsvhandling.py, QBcore.py, clashcontrol/constants.py,
   clashcontrol/formatting.py, clashcontrol/emojis.py, clashcontrol/icons/emoji_manifest.json. 4060 tests pass. Build 209.
+  Docs: CODE_STRUCTURE.md (MAX_TH_LEVEL), copilot-instructions.md ("New Town Hall level ships" checklist),
+  plan marked Part E checked against Supercell's official release notes (no code change needed).
 
 2026-12-05 (2)
 - Changed: README now states the Python version the project is tested with as 3.14.10 (was 3.14.5);

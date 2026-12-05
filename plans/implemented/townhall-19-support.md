@@ -1,6 +1,6 @@
 # Town Hall 19 support — complete to-do list
 
-**Status:** IMPLEMENTED 2026-12-05 (Build 209). A1-A3, B, C, F1/F2 done; icon verified on DEV via /whois. Not verified: remaining D-items (register/poll/war with a TH19 account), Part E (check TH19 release notes for new hero/equipment), F7 tracker test case (no tracker item known).
+**Status:** IMPLEMENTED 2026-12-05 (Build 209). A1-A3, B, C, F1/F2 done; icon verified on DEV via /whois. Part E checked against the official release notes 2026-12-05 (no code change needed). Not verified: remaining D-items (register/poll/war with a real TH19 account on PROD, incl. coc.py parsing), F7 tracker test case (no tracker item known).
 **Analysed:** 2026-12-05, whole repo (`*.py`, `activity/`, `clashcontrol/docs`, README, translations, tests).
 **Method:** repo-wide search for `town_hall`, `townhall`, `TH_lvl`, `th_level`, `TH{nn}`, `BotEmojis.THxx`, `18`
 near TH context, hero/equipment tables, docs mentioning TH ranges.
@@ -130,24 +130,30 @@ A1.2 and A1.3 are not done together.
 
 I did not assume anything about what TH19 adds. Check and act on whichever applies:
 
-- [ ] **E1. New hero:** `QBdiscordcmds.py:5244` `hero_emoji_map` (currently King, Queen, Warden, Royal Champion,
+- [x] **E1. New hero:** `QBdiscordcmds.py:5244` `hero_emoji_map` (currently King, Queen, Warden, Royal Champion,
       Minion Prince, Dragon Duke). An unmapped hero shows `⚔️` and logs `Unmapped hero found: …` — non-fatal.
       To support: add `BotEmojis.HERO_xx` (`emojis.py` + manifest + master art in `clashcontrol/icons/` +
       `npm run build:emoji`), add to `hero_emoji_map`, and decide whether `hero_sum` ordering stays sensible.
       Also check the Builder-Base hero skip list (`["Battle Machine", "Battle Copter"]`) is unaffected.
-- [ ] **E2. Changed attacks per war member / war sizes / CWL rules:** none of this is TH-keyed in the code
+- [x] **E2. Changed attacks per war member / war sizes / CWL rules:** none of this is TH-keyed in the code
       (`attacks_per_member` is read from the API), but re-read `clashcontrol/docs/COC_GAME_MECHANICS.md` if the update changes war rules.
-- [ ] **E3. New league tiers:** `QBwarsim.get_league_star_probs` league table is keyed by league name, not TH, and is refreshed
+- [x] **E3. New league tiers:** `QBwarsim.get_league_star_probs` league table is keyed by league name, not TH, and is refreshed
       each CWL season from clashspot (see commit "Update CWL league star probabilities…"); no TH19-specific work.
       Consider whether the TH-diff deltas (`_th_star_probs_by_diff`) still hold when a fresh top TH gives a larger
       power gap — data question for the project owner, not a code bug.
 
+### Part E result (2026-12-05, official notes: supercell.com/en/games/clashofclans/blog/release-notes/the-clash-of-titans-update-is-rolling-out/)
+- E1: **no new hero** (Dragon Duke is the newest, already mapped); hero max levels rise (King/Queen 115, MP 100, GW 90, RC 60, DD 30) — plain numbers, no width issue. **No new equipment** (only a Frost Flake damage buff). New pet level (Angry Jelly 15) — bot doesn't read pets.
+- E2: page says nothing about war sizes, attacks per member, CWL schedule/rules or Clan Capital rules. New: Squads (TH8+), Heroic Spell, Town Hall troops (profile-only), Spiky/Firecracker Tower, Guardian Shrine — none read by the bot. Ranked trophies reset into Ranked Medals each tournament — bot never reads `.trophies`.
+- E3 (data question, no code): Ranked Battle Modifiers for CWL Titan I/II/III and CWL Legend rose by up to 5 percentage points, which may shift real CWL 3-star rates. `get_league_star_probs` is refreshed per season from clashspot; re-check it after the next refresh.
+- Still unknown (only a real TH19 account shows it): whether `coc.py` 4.0.0 parses TH19 players with no warnings.
+
 ## Part F — Release hygiene (project conventions)
 
-- [ ] **F1.** Bump `BOT_BUILD` in `QBcore.py` by one (Cardinal Rule 17) — Python files change (A3, B). Do **not** touch `BOT_VERSION`.
-- [ ] **F2.** `changelog.txt` entry at the top: today's `YYYY-MM-DD (1)` (N restarts at 1 per date), "Added: Town Hall 19 support …",
+- [x] **F1.** Bump `BOT_BUILD` in `QBcore.py` by one (Cardinal Rule 17) — Python files change (A3, B). Do **not** touch `BOT_VERSION`.
+- [x] **F2.** `changelog.txt` entry at the top: today's `YYYY-MM-DD (1)` (N restarts at 1 per date), "Added: Town Hall 19 support …",
       files touched, whole-suite test total, `Build N.`
-- [ ] **F3.** Docs (Cardinal Rule 15): README / `clashcontrol/docs` currently list **no** TH range, so no doc edit is
+- [x] **F3.** Docs (Cardinal Rule 15): README / `clashcontrol/docs` currently list **no** TH range, so no doc edit is
       required beyond Part B. If `MAX_TH_LEVEL` is added, mention it in `clashcontrol/docs/CODE_STRUCTURE.md` (constants section)
       and add a short "When a new Town Hall level ships" checklist (this plan, condensed to ~6 lines) to
       `.github/copilot-instructions.md` Quick reference.
@@ -159,7 +165,7 @@ I did not assume anything about what TH19 adds. Check and act on whichever appli
       `/api/cwl/...` payload (`web_bridge.py:762`), and the client has no TH table.
 - [ ] **F7.** Tracker: if this traces to a tracker item, post a manual test case before marking implemented
       (e.g. "register/lookup a TH19 account on DEV: `/whois`, `/list`, leaderboard and CWL board show the TH19 icon, not `[TH19]`").
-- [ ] **F8.** When done: `git mv plans/townhall-19-support.md plans/implemented/`.
+- [x] **F8.** When done: `git mv plans/townhall-19-support.md plans/implemented/`.
 
 ---
 

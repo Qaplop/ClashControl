@@ -199,6 +199,8 @@ Token budget note (cl100k_base): keep this file ~≤3000 tokens.
   "server-machine", etc. — see Rule 5.
 - DON'T: Write a real hostname, IP address, UNC path, hardware/vendor/model name, or
   credential into any tracked file (docs, changelog, code comments, commit messages).
+- Exception to Rule 15's "plans go in `plans/`": a plan that is mostly about the NAS/hosting setup
+  rather than bot code (e.g. the PostgreSQL benchmark) stays local — add its path to `.gitignore`.
 - OK to reference directly: in-game/Discord identifiers (clan tags/names, player tags,
   guild/channel IDs) — these are public data, not infrastructure, and don't need scrubbing.
 - WHY: The project owner deliberately keeps hosting details out of the repo (which is or may

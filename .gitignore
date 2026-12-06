@@ -275,3 +275,6 @@ tests/cwl-qa-checklist-progress.json
 # Working notes on the NAS PostgreSQL package: real host/account/path details and an investigation log.
 # Local only - Cardinal Rule 16 (no infrastructure details in the repo). Kept up to date by hand/Claude.
 /clashcontrol/docs/POSTGRESQL_NAS.md
+# Implementation plan for the NAS SQLite-vs-PostgreSQL benchmark: infrastructure-heavy and not bot code.
+# Local only - Cardinal Rule 16 (exception to Rule 15's plans/ storage).
+/plans/sqlite-vs-postgres-benchmark.md

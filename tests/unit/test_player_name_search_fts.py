@@ -127,6 +127,32 @@ class TestWritersKeepSearchTablesInSync:
         ]
 
 
+class TestTagPrefixUsesIndex:
+    @pytest.mark.integration
+    async def test_prefix_is_case_insensitive_and_exact(self, db):
+        db.update_player_name_index_sync([
+            ("#ABC1", "One", "2026-08-17T12:00"),
+            ("#ABC2", "Two", "2026-08-17T12:00"),
+            ("#ABD1", "Three", "2026-08-17T12:00"),
+        ])
+        got = {r["player_tag"] for r in db.search_player_tags_by_prefix_sync("#abc")}
+        assert got == {"#ABC1", "#ABC2"}
+        # LIKE wildcards in the input are literal now, not patterns.
+        assert db.search_player_tags_by_prefix_sync("#A%") == []
+        assert db.search_player_tags_by_prefix_sync("#A_C") == []
+
+    @pytest.mark.integration
+    async def test_prefix_query_plan_searches_the_pk_index(self, db):
+        """A LIKE here scanned the whole table (case-insensitive LIKE cannot use a BINARY index)."""
+        with db._sync_conn() as conn:
+            plan = " ".join(
+                str(r[-1]) for r in conn.execute(
+                    "EXPLAIN QUERY PLAN SELECT player_tag, name FROM player_name_search "
+                    "WHERE player_tag >= ? AND player_tag < ? LIMIT ?", ("#A", "#B", 12))
+            )
+        assert "SEARCH" in plan and "SCAN" not in plan
+
+
 class TestSearchPlayerNamesSync:
     @pytest.mark.integration
     async def test_substring_match_case_insensitive(self, db):

@@ -203,6 +203,12 @@ USER_PLAYER_CWL_PREF_COLUMNS: Tuple[str, ...] = (
 SUPERSEDED_INDEXES: Tuple[Tuple[str, str], ...] = (
     ("idx_wa_player_tag", "idx_wa_player_tag_date"),
     ("idx_ws_clan_tag", "idx_ws_clan_date"),
+    # Build 214: both are prefixes of the table's own UNIQUE constraint (war_summary: UNIQUE(war_id,
+    # clan_tag) is a superset; war_attacks: UNIQUE(war_id, player_tag, attack_order) serves war_id
+    # lookups, a war has <=~100 rows to filter by clan_tag). Measured +9% war-finalization writes.
+    # The superseding index is the UNIQUE constraint's automatic index (each table has exactly one).
+    ("idx_wa_war_clan", "sqlite_autoindex_war_attacks_1"),
+    ("idx_ws_war_id", "sqlite_autoindex_war_summary_1"),
 )
 
 # SQLite's text for SQLITE_CORRUPT. An index REINDEX can repair shows up exactly like this.
@@ -300,7 +306,6 @@ def _create_history_schema_sync(conn: Any, build_expensive_indexes: bool = True)
             UNIQUE(war_id, player_tag, attack_order)
         )
     """)
-    conn.execute("CREATE INDEX IF NOT EXISTS history.idx_wa_war_clan ON war_attacks(war_id, clan_tag)")
     conn.execute("CREATE INDEX IF NOT EXISTS history.idx_wa_clan_date ON war_attacks(clan_tag, date)")
     conn.execute("CREATE INDEX IF NOT EXISTS history.idx_wa_zero_attacks ON war_attacks(attack_order) WHERE attack_order = 0")
     # Composite (player_tag, date) — get_player_attack_history_sync (leaderboard scope="all")
@@ -353,7 +358,6 @@ def _create_history_schema_sync(conn: Any, build_expensive_indexes: bool = True)
     """)
     conn.execute("CREATE INDEX IF NOT EXISTS history.idx_ws_clan_date ON war_summary(clan_tag, date)")
     conn.execute("CREATE INDEX IF NOT EXISTS history.idx_ws_cwl_season ON war_summary(clan_tag, cwl_season)")
-    conn.execute("CREATE INDEX IF NOT EXISTS history.idx_ws_war_id ON war_summary(war_id)")
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS history.cwl_league_groups (
@@ -1759,10 +1763,6 @@ class WarHistoryDB:
             )
         """)
         await self._create_index_if_missing(
-            "", "idx_wa_war_clan", "war_attacks",
-            "CREATE INDEX IF NOT EXISTS idx_wa_war_clan ON war_attacks(war_id, clan_tag)",
-        )
-        await self._create_index_if_missing(
             "", "idx_wa_clan_date", "war_attacks",
             "CREATE INDEX IF NOT EXISTS idx_wa_clan_date ON war_attacks(clan_tag, date)",
         )
@@ -1868,10 +1868,6 @@ class WarHistoryDB:
             "", "idx_ws_cwl_season", "war_summary",
             "CREATE INDEX IF NOT EXISTS idx_ws_cwl_season ON war_summary(clan_tag, cwl_season)",
         )
-        await self._create_index_if_missing(
-            "", "idx_ws_war_id", "war_summary",
-            "CREATE INDEX IF NOT EXISTS idx_ws_war_id ON war_summary(war_id)",
-        )
         # idx_ws_date — same rationale as idx_wa_date on war_attacks above (date-only range
         # for the nightly migration window; idx_ws_clan_date can't serve it). `main` only.
         # ~3M rows, so this one builds in seconds.
@@ -1930,7 +1926,7 @@ class WarHistoryDB:
         # player_name_index (_upsert_player_name_index_in_conn / update_player_name_index_sync).
         # Two tables, two different jobs:
         #   - player_name_search: a plain table (PK on player_tag) for the guest search's `#`
-        #     tag-PREFIX mode — `player_tag LIKE ?||'%'` is index-backed on a PK's own B-tree,
+        #     tag-PREFIX mode — a `player_tag >= ? AND player_tag < ?` range is index-backed on a PK's own B-tree,
         #     no FTS needed for a prefix match. name_lower is carried for consistency/future use
         #     but deliberately has no separate index: substring matching (what an index on
         #     name_lower could NOT accelerate anyway — LIKE '%needle%' can't use a b-tree index)
@@ -2322,10 +2318,6 @@ class WarHistoryDB:
             )
         """)
         await self._create_index_if_missing(
-            "history.", "idx_wa_war_clan", "war_attacks",
-            "CREATE INDEX IF NOT EXISTS history.idx_wa_war_clan ON war_attacks(war_id, clan_tag)",
-        )
-        await self._create_index_if_missing(
             "history.", "idx_wa_clan_date", "war_attacks",
             "CREATE INDEX IF NOT EXISTS history.idx_wa_clan_date ON war_attacks(clan_tag, date)",
         )
@@ -2386,10 +2378,6 @@ class WarHistoryDB:
         await self._create_index_if_missing(
             "history.", "idx_ws_cwl_season", "war_summary",
             "CREATE INDEX IF NOT EXISTS history.idx_ws_cwl_season ON war_summary(clan_tag, cwl_season)",
-        )
-        await self._create_index_if_missing(
-            "history.", "idx_ws_war_id", "war_summary",
-            "CREATE INDEX IF NOT EXISTS history.idx_ws_war_id ON war_summary(war_id)",
         )
 
         await self._conn.execute("""
@@ -9352,9 +9340,10 @@ class WarHistoryDB:
     def search_player_tags_by_prefix_sync(self, prefix: str, limit: int = 12) -> List[Dict[str, str]]:
         """Tag-PREFIX search over player_name_search (2026-08-17, Step 11) — unconditionally
         backs the CWL guest search's `#` tag mode (web_bridge.py's _search_cwl_guests_sync)
-        since 2026-08-18 (PLAYER_NAME_INDEX_RETIREMENT_PLAN.md Steps 5-6). A prefix LIKE pattern
-        (no leading `%`) is index-backed on player_name_search's own PK B-tree — no FTS needed
-        for a tag prefix, only name substrings need trigram matching."""
+        since 2026-08-18 (PLAYER_NAME_INDEX_RETIREMENT_PLAN.md Steps 5-6). A half-open range
+        (`>= prefix AND < prefix+1`) is index-backed on player_name_search's own PK B-tree — no
+        FTS needed for a tag prefix, only name substrings need trigram matching. (A `LIKE`
+        pattern is NOT index-backed under SQLite's default case-insensitive LIKE.)"""
         import sqlite3
 
         if not self.db_path:
@@ -9364,11 +9353,17 @@ class WarHistoryDB:
             return []
         with self._sync_conn() as conn:
             try:
+                # Range scan, not LIKE (Build 214): SQLite's LIKE is case-insensitive by default,
+                # which cannot use the PK's BINARY index and scanned the whole table (measured
+                # ~75 ms vs ~0.1 ms on a PROD-sized copy). Tags are stored upper-case, so the
+                # prefix is upper-cased to keep the old case-insensitive behaviour.
+                _lo = prefix.upper()
+                _hi = _lo[:-1] + chr(ord(_lo[-1]) + 1)
                 rows = conn.execute("""
                     SELECT player_tag, name FROM player_name_search
-                    WHERE player_tag LIKE ?
+                    WHERE player_tag >= ? AND player_tag < ?
                     LIMIT ?
-                """, (prefix.replace('%', '').replace('_', '') + '%', min(limit, 12))).fetchall()
+                """, (_lo, _hi, min(limit, 12))).fetchall()
                 return [{"player_tag": row["player_tag"], "player_name": row["name"]} for row in rows]
             except sqlite3.Error as e:
                 logging.error(f"[DB-QUERY-SYNC] search_player_tags_by_prefix_sync failed: {e}")

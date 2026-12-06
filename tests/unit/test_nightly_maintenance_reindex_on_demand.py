@@ -75,6 +75,27 @@ class TestSupersededIndexes:
         assert "dropped main.idx_wa_player_tag" in result
         assert "dropped history.idx_ws_clan_tag" in result
 
+    async def test_build_214_drops_war_id_prefix_indexes_in_both_schemas(self, db):
+        """idx_wa_war_clan / idx_ws_war_id are served by the UNIQUE constraints' automatic indexes."""
+        d, (main_path, hist_path) = db
+        for schema in ("main", "history"):
+            await d._conn.execute(f"CREATE INDEX {schema}.idx_wa_war_clan ON war_attacks(war_id, clan_tag)")
+            await d._conn.execute(f"CREATE INDEX {schema}.idx_ws_war_id ON war_summary(war_id)")
+        await d._conn.commit()
+
+        result = await d.nightly_db_maintenance()
+
+        for path in (main_path, hist_path):
+            names = _index_names(path)
+            assert "idx_wa_war_clan" not in names and "idx_ws_war_id" not in names
+            assert "sqlite_autoindex_war_attacks_1" in names
+            assert "sqlite_autoindex_war_summary_1" in names
+        assert "dropped main.idx_wa_war_clan" in result
+        assert "dropped history.idx_ws_war_id" in result
+
+        # A second night is a no-op.
+        assert "dropped main.idx_wa_war_clan" not in await d.nightly_db_maintenance()
+
     async def test_kept_when_the_composite_is_missing(self, db):
         d, (main_path, _) = db
         await d._conn.execute("DROP INDEX main.idx_wa_player_tag_date")

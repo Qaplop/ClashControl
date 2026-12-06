@@ -1,6 +1,21 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-12-06 (5)
+- Changed: two SQLite performance fixes found by the SQLite-vs-PostgreSQL benchmark (no behaviour change).
+  (1) Guest tag-prefix search (`search_player_tags_by_prefix_sync`) used `player_tag LIKE 'x%'`; SQLite's default
+  LIKE is case-insensitive and cannot use the BINARY primary-key index, so every keystroke scanned the whole
+  player_name_search table (~75 ms vs ~0.1 ms measured). Now a half-open range `>= prefix AND < prefix+1` on the
+  upper-cased prefix (same case-insensitive results; `%`/`_` typed by a user are now literal).
+  (2) `idx_wa_war_clan(war_id, clan_tag)` and `idx_ws_war_id(war_id)` are redundant with the UNIQUE constraints'
+  automatic indexes; they are no longer created and nightly maintenance drops them once per schema (existing
+  `SUPERSEDED_INDEXES` mechanism, only where the superseding index exists). ~9 % faster war finalization writes,
+  less disk and WAL. Migration: automatic, in the first nightly maintenance after deploy (measured 26 s + 1 s on a
+  40 GB PROD copy); until then nothing changes. Query plans verified on that copy (lookups, delete-by-war+clan, JOIN).
+  Tests: test_nightly_maintenance_reindex_on_demand.py (drop + idempotent), test_player_name_search_fts.py
+  (case-insensitive prefix, query plan uses the index), test_fast_bulk_history_migration.py (index set).
+  Docs: DATABASE_ARCHITECTURE.md. Files: clashcontrol/db_manager.py, QBcore.py. Build 214.
+
 2026-12-06 (4)
 - Added: throttle-backlog forecasting in the logs (log-only; the 5000/cycle cap and which clans get
   polled are unchanged). After the FTS5 outage the first catch-up cycle logged `backlog=806`, ran 56

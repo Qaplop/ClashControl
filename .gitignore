@@ -272,3 +272,6 @@ activity/**/.env.*.local
 # Manual QA checklist's own browser Save-Progress state — personal local test progress, not
 # repo content (the checklist itself, tests/cwl_enrollment_manual_qa_checklist.html, IS tracked).
 tests/cwl-qa-checklist-progress.json
+# Working notes on the NAS PostgreSQL package: real host/account/path details and an investigation log.
+# Local only - Cardinal Rule 16 (no infrastructure details in the repo). Kept up to date by hand/Claude.
+/clashcontrol/docs/POSTGRESQL_NAS.md

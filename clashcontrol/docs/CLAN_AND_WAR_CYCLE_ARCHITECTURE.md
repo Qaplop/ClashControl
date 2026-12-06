@@ -73,9 +73,20 @@ at L543; parallel fetch loop/semaphore at L850-L949)
   (`compute_recheck_offset_seconds()`, see below)
 - Passive clans (track_war_updates=False): skip entirely
 - CWL group expansion: add group-mate clans if main clan is active
-- Per-cycle cap: `_MAX_INACTIVE_PER_CYCLE` = 1500 generic inactive clans (war-critical clans
-  in preparation/in_war are exempt); the remainder is deferred and reported as
-  `throttle_backlog` in CYCLE-SUMMARY
+- Per-cycle cap: `_MAX_INACTIVE_PER_CYCLE` = 5000 generic inactive clans (war-critical clans
+  in preparation/in_war are exempt; the value was raised 1500 -> 5000 on 2026-09-05); the
+  remainder is deferred and reported as `throttle_backlog` in CYCLE-SUMMARY
+- Reading the backlog numbers (2026-12-06, `clashcontrol/throttle_forecast.py`): `[THROTTLE] ...
+  (deferred N to next cycle)` and the summary's `backlog=` are NOT forecasts — they count clans
+  overdue when the cycle STARTED (summary: minus those polled). A long cycle therefore hides every clan
+  that became due while it ran (the 2026-12-06 catch-up after the FTS5 outage: a 56-minute cycle
+  reported `backlog=806`, the next cycle found 66,733 overdue). Added, log-only: a
+  `[THROTTLE-FORECAST]` line whenever the cap bites (or a >cap wave is due within 2 h) with the
+  overdue count by reason (past 22h re-check / never updated / forced by `war_ended` metadata /
+  unparseable timestamp), the warless clans coming due in 1/2/6 h, and an estimated drain time
+  (cycles and minutes, using the last cycle's length; "NOT draining" when arrivals outpace the cap);
+  and the CYCLE-SUMMARY `Throttle` line appends `(+~N more became due during this X min cycle)`.
+  The cap itself is unchanged. The `[THROTTLE]` line format must stay as is: `/admin` stats parses it.
 
 #### Re-check waves and why the schedule is jittered (2026-08-29, tracker #0009)
 

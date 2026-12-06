@@ -319,6 +319,7 @@ import zlib as _zlib_mod  # crc32 → stable per-clan re-check phase offset (tra
 import QBcore
 from clashcontrol.config import CONFIG
 from clashcontrol.cache_manager import CACHE
+from clashcontrol import throttle_forecast as _throttle_forecast
 from clashcontrol.constants import (
     SECONDS_PER_HOUR,
     MAX_RETRY_BACKOFF_SECONDS,
@@ -1281,6 +1282,12 @@ async def main() -> None:
         or (not _passive_scan_cache and _passive_scan_found >= _PASSIVE_REFRESH_BATCH_SIZE)
     )
 
+    # Throttle forecasting (2026-12-06, clashcontrol/throttle_forecast.py): log-only bookkeeping, no effect
+    # on which clans are polled. Why each inactive clan is overdue, and how long until the not-yet-due
+    # warless ones become due (collected up to 6 h ahead) — so a wave is visible BEFORE it arrives.
+    _overdue_by_reason = _throttle_forecast.new_reason_counter()
+    _upcoming_due_s: list[float] = []
+
     _categorize_clan_count = 0
     for clan_tag, clan_data in list(CACHE.clan_name_cache.items()):
         _categorize_clan_count += 1
@@ -1323,6 +1330,7 @@ async def main() -> None:
         # Inactive clans: update if >22h since last update
         if last_update is None:
             clans_to_update.append((clan_tag, False))  # Never updated - do it now
+            _overdue_by_reason['never_updated'] += 1
             continue
         
         try:
@@ -1353,7 +1361,13 @@ async def main() -> None:
 
             if last_update_dt <= _due_cutoff:
                 clans_to_update.append((clan_tag, False))
+                _overdue_by_reason['due_22h'] += 1
             else:
+                if not _is_war_critical:
+                    # Seconds until this warless clan's re-check is due (its stamp crosses _due_cutoff).
+                    _until_due = (last_update_dt - _due_cutoff).total_seconds()
+                    if _until_due <= _throttle_forecast.UPCOMING_HORIZON_S:
+                        _upcoming_due_s.append(_until_due)
                 hours_since_update = (now - last_update_dt).total_seconds() / SECONDS_PER_HOUR
                 if meta:
                     war_state = meta.get('state', '')
@@ -1396,6 +1410,7 @@ async def main() -> None:
                             logging.debug(f"[SKIP] {clan_tag} - war in progress, couldn't parse end time")
                     elif war_state == 'war_ended':
                         clans_to_update.append((clan_tag, False))
+                        _overdue_by_reason['war_ended'] += 1
                         logging.debug(f"[INACTIVE-WAR] {clan_tag} - war ended, forcing update despite {hours_since_update:.1f}h")
                     else:
                         logging.debug(f"[SKIP] {clan_tag} - inactive, unknown war state '{war_state}'")
@@ -1404,6 +1419,7 @@ async def main() -> None:
         except Exception as e:
             logging.warning(f"[PARSE-ERROR] {clan_tag} last_update='{last_update}': {e} - forcing update")
             clans_to_update.append((clan_tag, False))
+            _overdue_by_reason['parse_error'] += 1
 
     # ── Reconcile the tracked-clan index ─────────────────────────────────────────
     # Refresh / serve the passive-refresh candidate cache (see module-level comment).
@@ -1541,12 +1557,30 @@ async def main() -> None:
                 f"to {_MAX_INACTIVE_PER_CYCLE} + {len(_war_critical)} war-critical exempt "
                 f"(deferred {deferred} to next cycle)"
             )
+            # Separate line (the /admin stats parser matches the [THROTTLE] line above — keep its format).
+            _upcoming_due_s.sort()
+            logging.info(
+                "[THROTTLE-FORECAST] "
+                + _throttle_forecast.format_forecast(
+                    _overdue_total, _overdue_by_reason, deferred, _MAX_INACTIVE_PER_CYCLE,
+                    _upcoming_due_s, getattr(CACHE, "last_cycle_seconds", None),
+                )
+            )
 
         inactive_clans = _war_critical + _generic
 
     # Record as a gauge (not a counter): overwrite directly so reset_cycle_stats()
     # clears it and the next cycle's assignment sets the fresh value.
     CACHE.cycle_stats["throttle_backlog"] = _overdue_total
+    _upcoming_due_s.sort()  # idempotent; the capped branch above may already have sorted it
+    if _overdue_total <= _MAX_INACTIVE_PER_CYCLE and _throttle_forecast.arrivals_during(_upcoming_due_s, 7200) > _MAX_INACTIVE_PER_CYCLE:
+        logging.info(
+            "[THROTTLE-FORECAST] wave incoming — "
+            + _throttle_forecast.format_forecast(
+                _overdue_total, _overdue_by_reason, 0, _MAX_INACTIVE_PER_CYCLE,
+                _upcoming_due_s, getattr(CACHE, "last_cycle_seconds", None),
+            )
+        )
 
     clans_to_update = active_clans + inactive_clans
 
@@ -2439,6 +2473,13 @@ async def main() -> None:
     # API failure, which is ~0 in practice).  Subtract to get how many are still
     # overdue so CYCLE-SUMMARY and /status reflect the actual current state.
     CACHE.cycle_stats["throttle_backlog"] = max(0, _overdue_total - inactive_count)
+    # The line above is the START-of-cycle snapshot minus what was polled, so a long cycle hides every
+    # clan that became due while it ran (2026-12-06: a 56-minute catch-up cycle reported backlog=806,
+    # the next one found 66,733). Record how many crossed their due time during this cycle.
+    CACHE.cycle_stats["throttle_arrived"] = _throttle_forecast.arrivals_during(
+        _upcoming_due_s, (datetime.now(timezone.utc) - now).total_seconds()
+    )
+    CACHE.cycle_stats["throttle_arrived_window_s"] = int((datetime.now(timezone.utc) - now).total_seconds())
 
     # Get CoC API statistics for this cycle
     coc_stats = get_coc_stats()
@@ -3143,6 +3184,7 @@ async def periodic_main() -> None:
             for _summary_line in CACHE.format_cycle_summary():
                 logging.info(_summary_line)
             logging.info(f"[CYCLE-END] Update cycle completed in {_cycle_elapsed:.1f}s")
+            CACHE.last_cycle_seconds = _cycle_elapsed  # read by the next cycle's [THROTTLE-FORECAST] drain estimate
             # Whole-cycle CPU accounting — see the [PHASE-1-CPU] comment for how to read
             # cores_busy.  Comparing this line against [PHASE-1-CPU] separates the fetch
             # phase from the Phase-3 write/DB tail: if the tail's implied cores_busy is

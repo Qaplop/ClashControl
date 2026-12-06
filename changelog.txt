@@ -1,6 +1,19 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-12-06 (4)
+- Added: throttle-backlog forecasting in the logs (log-only; the 5000/cycle cap and which clans get
+  polled are unchanged). After the FTS5 outage the first catch-up cycle logged `backlog=806`, ran 56
+  minutes, and the next cycle found 66,733 overdue: the counters are start-of-cycle snapshots, not forecasts.
+  New `[THROTTLE-FORECAST]` line (when the cap bites, or a >cap wave is due within 2 h): overdue clans by
+  reason (past 22h / never updated / forced by war_ended metadata / unparseable timestamp), warless clans
+  coming due in 1h/2h/6h, estimated drain (cycles + minutes from the last cycle's length, or "NOT draining").
+  CYCLE-SUMMARY's Throttle line now appends `(+~N more became due during this X min cycle)`. The existing
+  `[THROTTLE]` line is untouched (the /admin stats parser matches it). New clashcontrol/throttle_forecast.py
+  (pure helpers). Tests: tests/unit/test_throttle_forecast.py (4108 tests pass). Docs:
+  CLAN_AND_WAR_CYCLE_ARCHITECTURE.md (also corrects the stale "1500" cap to 5000).
+  Files: ClashControl.py, clashcontrol/throttle_forecast.py, clashcontrol/cache_manager.py, QBcore.py. Build 213.
+
 2026-12-06 (3)
 - Added: SQLite version floor + pinned prod SQLite. DEV (stdlib or sqlean-class build on Windows) and PROD
   (pysqlite3-binary on the NAS) run different SQLite versions and can't be made identical from prebuilt

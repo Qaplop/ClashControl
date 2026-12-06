@@ -536,6 +536,8 @@ class CacheManager:
         # ClashControl.main() and read at the end for the [CYCLE-SUMMARY] log line.
         # Keys are added on first use — no fixed schema needed.
         self.cycle_stats: Dict[str, int] = {}
+        # Length of the last finished update cycle (s) — feeds the next cycle's [THROTTLE-FORECAST] drain estimate.
+        self.last_cycle_seconds: Optional[float] = None
 
         # Lifetime counters — same keys as cycle_stats, never reset, not persisted.
         # Accumulates from bot start until shutdown.  Read by /status command.
@@ -743,7 +745,11 @@ class CacheManager:
         lines.append(f"{p} Phase-3B       : passive_processed={p3b_done}  passive_skipped={p3b_skip}")
 
         throttle_backlog = stats.get("throttle_backlog") if "throttle_backlog" in stats else self.cycle_stats.get("throttle_backlog", 0)
-        lines.append(f"{p} Throttle       : backlog={throttle_backlog}")
+        _arrived_note = ""
+        if stats.get("throttle_arrived"):
+            from clashcontrol.throttle_forecast import format_summary_suffix
+            _arrived_note = format_summary_suffix(stats["throttle_arrived"], stats.get("throttle_arrived_window_s", 0))
+        lines.append(f"{p} Throttle       : backlog={throttle_backlog}{_arrived_note}")
 
         lines.append(divider)
         return lines

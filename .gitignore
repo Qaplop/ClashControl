@@ -278,3 +278,5 @@ tests/cwl-qa-checklist-progress.json
 # Implementation plan for the NAS SQLite-vs-PostgreSQL benchmark: infrastructure-heavy and not bot code.
 # Local only - Cardinal Rule 16 (exception to Rule 15's plans/ storage).
 /plans/sqlite-vs-postgres-benchmark.md
+# Throwaway tooling for that benchmark (pg_profile.py, bench scripts, their tests); deleted afterwards.
+/pgbench_tools/

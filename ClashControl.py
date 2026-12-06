@@ -38,6 +38,13 @@ console_handler.setLevel(LOG_LEVEL)
 handlers.append(console_handler)
 logging.basicConfig(level=LOG_LEVEL, handlers=handlers)
 
+# SQLite FTS5 (player-name search): if this Python's bundled SQLite lacks it (the PROD NAS's Python
+# package did from 2026-12-05), swap in pysqlite3-binary as `sqlite3`. MUST stay above every import that
+# can pull in sqlite3/aiosqlite (clashcontrol.*, QB*). Idempotent — this file is loaded twice
+# (__main__ and "ClashControl"). Outcome is logged at startup as the `SQLite:` line.
+from clashcontrol import sqlite_compat
+sqlite_compat.use_fts5_capable_sqlite()
+
 # tracemalloc: disabled for now (re-enable when investigating memory leaks).
 # Was DEV-only (DISCORD_GUILD_ID > 0) to avoid 10-30% CPU overhead in PROD.
 # The /admin Memory Profile command gracefully handles tracemalloc being off.
@@ -5533,6 +5540,7 @@ if __name__ == "__main__":
     )
     logging.info(f"OS: {platform.system()} {platform.release()}")
     logging.info(f"Python: {sys.version.split()[0]}")
+    logging.info(f"SQLite: {sqlite_compat.STATUS}")
     logical_cores = os.cpu_count() or 1
     from QBwarsim import init_sim_pool, get_cpu_info
     init_sim_pool(

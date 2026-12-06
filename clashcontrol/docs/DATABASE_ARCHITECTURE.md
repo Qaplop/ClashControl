@@ -562,6 +562,18 @@ Steps 9 & 11):
   Python: `python -c "import sqlite3;print(sqlite3.connect(':memory:').execute('select
   sqlite_compileoption_used(\"ENABLE_FTS5\")').fetchone())"` must print `(1,)`. Tests:
   `tests/unit/test_fts5_unavailable_fallback.py`.
+  **The fix for the PROD NAS: `pysqlite3-binary` (2026-12-06).** `clashcontrol/sqlite_compat.py`
+  `use_fts5_capable_sqlite()` runs at the very top of `ClashControl.py` (before anything imports
+  `sqlite3`/`aiosqlite`) and, only when the stdlib SQLite fails the FTS5 probe and `pysqlite3` is
+  installed and passes it, puts `pysqlite3` into `sys.modules['sqlite3']` (+ `sqlite3.dbapi2`), so
+  aiosqlite and every `import sqlite3` use it. DEV (stdlib has FTS5) is untouched; a missing
+  pysqlite3 just leaves the degraded fallback above. `requirements.txt` carries it with a
+  `linux`/`x86_64` marker (the only wheel PyPI has). The startup log has a `SQLite:` line naming
+  what is in use. Verified on the NAS: `pysqlite3_binary-0.5.4.post2-cp314-cp314-manylinux2014_x86_64`
+  = SQLite 3.51.1, FTS5 on. Rollout: `pip install -r requirements.txt` in the bot's venv, restart,
+  check the `SQLite:` line says `pysqlite3 (... FTS5 ok)`; the stale FTS table is rebuilt on that
+  first start (`[DB-SCHEMA] Backfilling ... rowid scheme migration`, a few minutes on PROD's rows,
+  off the event loop). Tests: `tests/unit/test_sqlite_compat.py`.
   - **2026-08-17 follow-up fix — `player_name_fts` rowid**: `player_tag` is declared `UNINDEXED`
     in the FTS5 schema, which only excludes it from full-text `MATCH` — it does NOT give SQLite
     any index for a plain equality lookup, so `DELETE FROM player_name_fts WHERE player_tag = ?`

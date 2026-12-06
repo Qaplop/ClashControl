@@ -1,6 +1,18 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-12-06 (2)
+- Added: `pysqlite3-binary` fallback so PROD gets FTS5 back without touching the NAS Python package.
+  New clashcontrol/sqlite_compat.py: `use_fts5_capable_sqlite()` is called at the very top of
+  ClashControl.py and, only when the stdlib SQLite lacks FTS5 and pysqlite3 is installed with it,
+  swaps pysqlite3 in as `sqlite3` (aiosqlite follows). DEV is unchanged; without pysqlite3 the
+  degraded fallback from (1) applies. The probe moved there (db_manager re-exports it); startup logs
+  a `SQLite:` line. requirements.txt: `pysqlite3-binary>=0.5.4` (linux x86_64 marker). Rollout on the NAS:
+  `pip install -r requirements.txt` + restart; the FTS table rebuilds itself on that first start.
+  Tests: tests/unit/test_sqlite_compat.py (4084 tests pass). Docs: DATABASE_ARCHITECTURE.md.
+  Files: clashcontrol/sqlite_compat.py, clashcontrol/db_manager.py, ClashControl.py, requirements.txt,
+  QBcore.py. Build 211.
+
 2026-12-06 (1)
 - Fixed: a SQLite without FTS5 no longer breaks war writes. PROD's Python package updated (restart
   2026-12-05 10:22) to a build whose bundled SQLite 3.54.1 has no FTS5; the first write to

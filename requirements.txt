@@ -12,3 +12,6 @@ wcwidth==0.9.6
 # Fast JSON serialization for the hot temp-war-file write path (cache_manager.save_war_object).
 # Already present transitively via coc.py; declared here so it is a first-class dependency.
 orjson>=3.13.0
+# SQLite with FTS5 for player-name search, used only where the Python's own SQLite lacks it
+# (clashcontrol/sqlite_compat.py swaps it in as `sqlite3`; harmless if absent). Linux x86_64 wheel only.
+pysqlite3-binary>=0.5.4; sys_platform == "linux" and platform_machine == "x86_64"

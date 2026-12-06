@@ -142,36 +142,12 @@ PLAYER_NAME_FTS_ROWID_SCHEME_KEY = "player_name_fts_rowid_scheme"
 PLAYER_NAME_FTS_ROWID_SCHEME_VALUE = "player_name_search_rowid_v2"
 # Written to PLAYER_NAME_FTS_ROWID_SCHEME_KEY while this Python's SQLite has no usable FTS5: the
 # FTS table stops being maintained, so it is stale. Any value other than _VALUE makes the next
-# FTS5-capable startup rebuild it from player_name_index (2026-12-06, see probe_fts5_trigram).
+# FTS5-capable startup rebuild it from player_name_index (2026-12-06, see sqlite_compat.probe_fts5_trigram).
 PLAYER_NAME_FTS_STALE_VALUE = "fts5_unavailable_stale"
 
-
-def probe_fts5_trigram() -> Tuple[bool, str]:
-    """Checks, with a real throwaway virtual table, that this process's SQLite can do FTS5 with
-    the trigram tokenizer (what player_name_fts needs). Returns (ok, detail).
-
-    Why a real probe: `CREATE VIRTUAL TABLE IF NOT EXISTS player_name_fts` is a silent no-op on
-    every restart after the first, because the table already exists — so a Python whose bundled
-    SQLite has no FTS5 passed schema creation and only failed later, inside the war-write batch
-    transactions, as `no such module: fts5`. 2026-12-05: the PROD NAS's Python package updated to
-    a build with SQLite 3.54.1 compiled without FTS (the previous one had 3.45.2 with it), which
-    rolled back every orphaned-CWL / Phase-3 flush for a day. Uses the stdlib `sqlite3`, the same
-    module the bot's connections (and aiosqlite) use, so the answer holds for them too."""
-    import sqlite3
-    conn = None
-    try:
-        conn = sqlite3.connect(":memory:")
-        conn.execute("CREATE VIRTUAL TABLE temp._fts5_probe USING fts5(name, tokenize='trigram')")
-        conn.execute("INSERT INTO _fts5_probe (name) VALUES ('probe')")
-        hit = conn.execute("SELECT COUNT(*) FROM _fts5_probe WHERE _fts5_probe MATCH '\"rob\"'").fetchone()[0]
-        if hit != 1:
-            return False, f"FTS5 trigram MATCH returned {hit} rows for a known hit (SQLite {sqlite3.sqlite_version})"
-        return True, f"SQLite {sqlite3.sqlite_version}"
-    except sqlite3.Error as e:
-        return False, f"{e} (SQLite {sqlite3.sqlite_version})"
-    finally:
-        if conn is not None:
-            conn.close()
+# The real FTS5 probe lives in sqlite_compat (it also decides the pysqlite3 swap); re-exported here
+# because schema creation below and the tests use it from this module.
+from clashcontrol.sqlite_compat import probe_fts5_trigram  # noqa: E402
 
 
 def _is_missing_fts5_error(e: BaseException) -> bool:

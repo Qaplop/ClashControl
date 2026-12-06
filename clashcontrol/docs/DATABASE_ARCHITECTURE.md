@@ -1012,8 +1012,9 @@ re-check) rather than trusting them long-term.
   UNIQUE(war_id, clan_tag) index, `war_summary(clan_tag, date)` and `war_summary(clan_tag, cwl_season)`
 - `war_id` lookups / the `war_attacks.war_id = war_summary.war_id` JOIN are served by the UNIQUE
   constraints' automatic indexes (`sqlite_autoindex_war_summary_1` = (war_id, clan_tag)). The separate
-  `idx_ws_war_id` (added 2026-03-08) and `idx_wa_war_clan` were redundant and are dropped by nightly
-  maintenance (`SUPERSEDED_INDEXES`, Build 214; ~27 s on a 40 GB PROD copy, query plans unchanged,
+  `idx_ws_war_id` (added 2026-03-08) and `idx_wa_war_clan` were redundant and are dropped once at STARTUP
+  (`WarHistoryDB._drop_superseded_indexes`, `SUPERSEDED_INDEXES`, Build 214 — deliberately not in unattended
+  nightly maintenance; a failure is logged and skipped; ~27 s on a 40 GB PROD copy, query plans unchanged,
   war finalization ~9 % faster). Do not re-add them.
 - WAL mode for concurrent read performance
 - Synchronous=NORMAL (faster writes, acceptable risk on server-machine)

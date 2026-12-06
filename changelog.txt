@@ -8,11 +8,14 @@ Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but
   player_name_search table (~75 ms vs ~0.1 ms measured). Now a half-open range `>= prefix AND < prefix+1` on the
   upper-cased prefix (same case-insensitive results; `%`/`_` typed by a user are now literal).
   (2) `idx_wa_war_clan(war_id, clan_tag)` and `idx_ws_war_id(war_id)` are redundant with the UNIQUE constraints'
-  automatic indexes; they are no longer created and nightly maintenance drops them once per schema (existing
-  `SUPERSEDED_INDEXES` mechanism, only where the superseding index exists). ~9 % faster war finalization writes,
-  less disk and WAL. Migration: automatic, in the first nightly maintenance after deploy (measured 26 s + 1 s on a
-  40 GB PROD copy); until then nothing changes. Query plans verified on that copy (lookups, delete-by-war+clan, JOIN).
-  Tests: test_nightly_maintenance_reindex_on_demand.py (drop + idempotent), test_player_name_search_fts.py
+  automatic indexes; they are no longer created and WarHistoryDB.initialize() drops them once per schema at
+  STARTUP (`_drop_superseded_indexes`, only where the superseding index exists; logged as `[DB-SCHEMA] Dropping
+  redundant index ...` / `Dropped ... in N s`, so it can be watched; a failure is logged as ERROR and skipped,
+  the redundant index just stays until the next start). The existing nightly drop of idx_wa_player_tag /
+  idx_ws_clan_tag moved to the same startup step (unattended nightly maintenance no longer drops indexes). ~9 % faster war finalization writes,
+  less disk and WAL. Migration: automatic at the first start after deploy (measured 26 s + 1 s on a
+  40 GB PROD copy; initialize() allows 30 min and runs before CoC login). Query plans verified on that copy (lookups, delete-by-war+clan, JOIN).
+  Tests: test_nightly_maintenance_reindex_on_demand.py (startup drop, idempotent, failure skipped), test_player_name_search_fts.py
   (case-insensitive prefix, query plan uses the index), test_fast_bulk_history_migration.py (index set).
   Docs: DATABASE_ARCHITECTURE.md. Files: clashcontrol/db_manager.py, QBcore.py. Build 214.
 

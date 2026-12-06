@@ -198,8 +198,10 @@ USER_PLAYER_CWL_PREF_COLUMNS: Tuple[str, ...] = (
 # Every war_attacks/war_summary row the nightly migration moves had to be removed from / added to
 # them on both sides; dropping them took a measured 1,264 -> 3,688 rows/s and 52 -> 31 KB written
 # per row on a copy of the PROD DBs (2026-10-17), with unchanged query plans (SQLite picks the
-# composite for player_tag= / clan_tag= lookups). Nightly maintenance drops them once, only where
-# the superseding index exists in the same schema. (index, superseded_by)
+# composite for player_tag= / clan_tag= lookups). WarHistoryDB.initialize() drops them at STARTUP
+# (Build 214: not in unattended nightly maintenance — an operator watches startup and can react
+# if a drop fails or runs long), once, only where the superseding index exists in the same
+# schema. (index, superseded_by)
 SUPERSEDED_INDEXES: Tuple[Tuple[str, str], ...] = (
     ("idx_wa_player_tag", "idx_wa_player_tag_date"),
     ("idx_ws_clan_tag", "idx_ws_clan_date"),
@@ -1577,7 +1579,10 @@ class WarHistoryDB:
             
             # Create schema (idempotent) — creates both main.* and history.* tables
             await self._create_schema()
-            
+
+            # One-time drop of redundant indexes, at startup where an operator can watch it.
+            await self._drop_superseded_indexes()
+
             # Create sync connection pool (bounded, pre-configured connections, each with 'history' attached)
             self._pool = _SyncConnectionPool(
                 db_path, self._apply_sync_pragmas,
@@ -1718,6 +1723,37 @@ class WarHistoryDB:
         _t0 = _time.monotonic()
         await self._conn.execute(index_sql)
         logging.info(f"[DB-SCHEMA] {index_name} built in {_time.monotonic() - _t0:.1f}s")
+
+    async def _drop_superseded_indexes(self) -> None:
+        """Drops each SUPERSEDED_INDEXES entry from main and history, only where its superseding
+        index exists in the same schema (a lookup never loses its index). Idempotent: once dropped,
+        each check is one sqlite_master lookup. Runs from initialize(), i.e. before CoC login with
+        QBcore.db_maintenance_mode set, so nothing else writes while a large index is freed
+        (~27 s for idx_wa_war_clan on a 40 GB PROD copy). Logs before and after, and a failure is
+        logged as ERROR and skipped: a leftover redundant index is harmless, a blocked startup is not."""
+        import time as _time
+        schemas = ["main"] + (["history"] if self.history_db_path else [])
+        for schema in schemas:
+            for old, new in SUPERSEDED_INDEXES:
+                try:
+                    cur = await self._conn.execute(
+                        f"SELECT name FROM {schema}.sqlite_master WHERE type='index' AND name IN (?, ?)",
+                        (old, new),
+                    )
+                    have = {r["name"] for r in await cur.fetchall()}
+                    if old not in have or new not in have:
+                        continue
+                    logging.info(
+                        f"[DB-SCHEMA] Dropping redundant index {schema}.{old} (served by {new}) — "
+                        f"one-time, can take up to a few minutes on a multi-million-row table..."
+                    )
+                    t0 = _time.monotonic()
+                    await self._conn.execute(f"DROP INDEX {schema}.{old}")
+                    await self._conn.commit()
+                    logging.info(f"[DB-SCHEMA] Dropped {schema}.{old} in {_time.monotonic() - t0:.1f}s")
+                except Exception as e:
+                    logging.error(f"[DB-SCHEMA] Could not drop redundant index {schema}.{old}: {e} — "
+                                  f"left in place (harmless), will retry at next startup")
 
     async def _create_schema(self) -> None:
         """
@@ -14048,7 +14084,6 @@ class WarHistoryDB:
           1. WAL checkpoint (TRUNCATE) — unqualified, so it also checkpoints the attached
              'history' schema (SQLite checkpoints every attached WAL-mode DB when no schema
              name is given).
-          1b. Drop SUPERSEDED_INDEXES once (tracker #0155).
           2. VACUUM (if the free list exceeds the proportional threshold or a page_size migration
              is pending), else REINDEX — but only when QBcore.db_reindex_requested is set
              (tracker #0155: SQLite reported corruption). VACUUM rebuilds all indexes anyway.
@@ -14175,27 +14210,6 @@ class WarHistoryDB:
                     _ckpt_busy, _ckpt_total, _ckpt_moved = (_ckpt[0], _ckpt[1], _ckpt[2]) if _ckpt else (0, 0, 0)
                     logging.info(f"[DB-MAINT] Step 1/3: WAL checkpoint done in {_time.monotonic() - t_step:.1f}s — busy={_ckpt_busy}, frames={_ckpt_total}, moved={_ckpt_moved}")
                     msgs.append(f"WAL checkpoint (moved={_ckpt_moved})")
-
-                    # 1b. Drop indexes a composite makes redundant (tracker #0155) — once; after
-                    # that each check is a sqlite_master lookup. Only where the superseding index
-                    # exists in the same schema, so a lookup never loses its index.
-                    _schemas = ["main"] + (["history"] if self.history_db_path else [])
-                    for _sch in _schemas:
-                        for _old, _new in SUPERSEDED_INDEXES:
-                            _have = {
-                                r["name"] for r in conn.execute(
-                                    f"SELECT name FROM {_sch}.sqlite_master WHERE type='index' AND name IN (?, ?)",
-                                    (_old, _new),
-                                )
-                            }
-                            if _old in _have and _new in _have:
-                                t_step = _time.monotonic()
-                                conn.execute(f"DROP INDEX {_sch}.{_old}")
-                                logging.info(
-                                    f"[DB-MAINT] Dropped redundant index {_sch}.{_old} (served by {_new}) "
-                                    f"in {_time.monotonic() - t_step:.1f}s"
-                                )
-                                msgs.append(f"dropped {_sch}.{_old}")
 
                     # 2. REINDEX or VACUUM (mutually exclusive)
                     freelist = _freelist_early

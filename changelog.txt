@@ -1,6 +1,17 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-12-06 (3)
+- Added: SQLite version floor + pinned prod SQLite. DEV (stdlib or sqlean-class build on Windows) and PROD
+  (pysqlite3-binary on the NAS) run different SQLite versions and can't be made identical from prebuilt
+  wheels, so compatibility is guarded instead: `sqlite_compat.MIN_SQLITE_VERSION` = 3.35.0 (the binding
+  feature is `RETURNING`; trigram FTS5 needs 3.34, upsert 3.24) and `version_warning()`, logged CRITICAL as
+  `[SQLITE-VERSION]` at startup when the SQLite in use is older. requirements.txt now pins
+  `pysqlite3-binary==0.5.4.post2` (its SQLite 3.51.1 is PROD's version; a plain upgrade must not change it).
+  Tests: tests/unit/test_sqlite_compat.py (TestVersionGuard; incl. a structural check that the floor covers
+  RETURNING and the pin is exact) (4089 tests pass). Docs: DATABASE_ARCHITECTURE.md.
+  Files: clashcontrol/sqlite_compat.py, ClashControl.py, requirements.txt, QBcore.py. Build 212.
+
 2026-12-06 (2)
 - Added: `pysqlite3-binary` fallback so PROD gets FTS5 back without touching the NAS Python package.
   New clashcontrol/sqlite_compat.py: `use_fts5_capable_sqlite()` is called at the very top of

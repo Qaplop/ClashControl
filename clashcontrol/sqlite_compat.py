@@ -19,6 +19,13 @@ import sys
 from types import ModuleType
 from typing import Optional, Tuple
 
+# Oldest SQLite the code is written against. 3.35.0 is the binding one: `RETURNING` (db_manager.py) —
+# above the trigram tokenizer (3.34.0, player_name_fts) and `ON CONFLICT ... DO UPDATE` (3.24.0).
+# Raise it when a newer SQL feature goes in. DEV and PROD deliberately run different SQLite builds
+# (stdlib on Windows, pysqlite3-binary on the NAS), so this floor — not an identical version — is
+# what keeps them compatible.
+MIN_SQLITE_VERSION: Tuple[int, int, int] = (3, 35, 0)
+
 # Human-readable outcome of use_fts5_capable_sqlite(), logged at startup (the logger isn't
 # necessarily configured yet when the shim runs).
 STATUS: str = "not checked"
@@ -88,3 +95,17 @@ def use_fts5_capable_sqlite() -> str:
     sys.modules["sqlite3.dbapi2"] = sys.modules["pysqlite3.dbapi2"]
     STATUS = f"pysqlite3 ({p_detail}, FTS5 ok) replaces stdlib sqlite3 ({detail}, no FTS5)"
     return STATUS
+
+
+def version_warning() -> Optional[str]:
+    """Returns a warning text when the `sqlite3` module in use (after the shim) is older than
+    MIN_SQLITE_VERSION, else None. Logged by ClashControl.py right after the `SQLite:` line."""
+    import sqlite3
+    version = tuple(getattr(sqlite3, "sqlite_version_info", (0, 0, 0)))
+    if version >= MIN_SQLITE_VERSION:
+        return None
+    return (
+        f"SQLite {getattr(sqlite3, 'sqlite_version', '?')} is older than the minimum "
+        f"{'.'.join(map(str, MIN_SQLITE_VERSION))} this bot is written against (RETURNING, trigram FTS5) — "
+        f"expect SQL errors; use a newer Python build or pysqlite3-binary"
+    )

@@ -574,6 +574,13 @@ Steps 9 & 11):
   check the `SQLite:` line says `pysqlite3 (... FTS5 ok)`; the stale FTS table is rebuilt on that
   first start (`[DB-SCHEMA] Backfilling ... rowid scheme migration`, a few minutes on PROD's rows,
   off the event loop). Tests: `tests/unit/test_sqlite_compat.py`.
+  **DEV and PROD run different SQLite versions on purpose** (2026-12-06): DEV uses the Windows Python's
+  stdlib SQLite, PROD uses the pinned `pysqlite3-binary` wheel (3.51.1) — no prebuilt package gives one
+  version on both (pysqlite3-binary has no Windows wheel; sqlean.py has no matching Linux one). Compatibility
+  is kept by a floor, not by identity: `sqlite_compat.MIN_SQLITE_VERSION` (3.35.0, because of `RETURNING`;
+  raise it when a newer SQL feature is added) is checked at startup (`[SQLITE-VERSION]` CRITICAL log), the
+  FTS5 probe covers the one compile-time option we depend on, and the pysqlite3 pin keeps PROD's version from
+  drifting on a plain `pip install -U`. The `SQLite:` startup line shows the version in use on either side.
   - **2026-08-17 follow-up fix — `player_name_fts` rowid**: `player_tag` is declared `UNINDEXED`
     in the FTS5 schema, which only excludes it from full-text `MATCH` — it does NOT give SQLite
     any index for a plain equality lookup, so `DELETE FROM player_name_fts WHERE player_tag = ?`

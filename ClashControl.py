@@ -5541,6 +5541,9 @@ if __name__ == "__main__":
     logging.info(f"OS: {platform.system()} {platform.release()}")
     logging.info(f"Python: {sys.version.split()[0]}")
     logging.info(f"SQLite: {sqlite_compat.STATUS}")
+    _sqlite_version_warning = sqlite_compat.version_warning()
+    if _sqlite_version_warning:
+        logging.critical(f"[SQLITE-VERSION] {_sqlite_version_warning}")
     logical_cores = os.cpu_count() or 1
     from QBwarsim import init_sim_pool, get_cpu_info
     init_sim_pool(

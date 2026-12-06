@@ -123,3 +123,32 @@ class TestWiring:
     def test_db_manager_reexports_the_one_probe(self):
         from clashcontrol import db_manager
         assert db_manager.probe_fts5_trigram is sqlite_compat.probe_fts5_trigram
+
+
+class TestVersionGuard:
+    def test_current_version_meets_the_floor(self):
+        assert sqlite_compat.version_warning() is None
+
+    def test_old_version_warns_with_the_numbers(self, monkeypatch):
+        old = ModuleType("sqlite3")
+        old.sqlite_version = "3.31.1"  # type: ignore[attr-defined]
+        old.sqlite_version_info = (3, 31, 1)  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "sqlite3", old)
+        msg = sqlite_compat.version_warning()
+        assert msg is not None and "3.31.1" in msg and "3.35.0" in msg
+
+    def test_exact_floor_is_accepted(self, monkeypatch):
+        m = ModuleType("sqlite3")
+        m.sqlite_version_info = sqlite_compat.MIN_SQLITE_VERSION  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "sqlite3", m)
+        assert sqlite_compat.version_warning() is None
+
+    def test_floor_covers_the_features_the_code_uses(self):
+        """RETURNING needs 3.35.0; if it stays in db_manager the floor must not drop below it."""
+        src = open("clashcontrol/db_manager.py", encoding="utf-8").read()
+        if "RETURNING" in src:
+            assert sqlite_compat.MIN_SQLITE_VERSION >= (3, 35, 0)
+
+    def test_requirements_pin_pysqlite3_exactly(self):
+        line = [l for l in open("requirements.txt", encoding="utf-8").read().splitlines() if l.startswith("pysqlite3-binary")]
+        assert len(line) == 1 and "==" in line[0] and ">=" not in line[0]

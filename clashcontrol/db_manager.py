@@ -140,6 +140,45 @@ _ENSURE_CLANS_CHUNK = 400
 
 PLAYER_NAME_FTS_ROWID_SCHEME_KEY = "player_name_fts_rowid_scheme"
 PLAYER_NAME_FTS_ROWID_SCHEME_VALUE = "player_name_search_rowid_v2"
+# Written to PLAYER_NAME_FTS_ROWID_SCHEME_KEY while this Python's SQLite has no usable FTS5: the
+# FTS table stops being maintained, so it is stale. Any value other than _VALUE makes the next
+# FTS5-capable startup rebuild it from player_name_index (2026-12-06, see probe_fts5_trigram).
+PLAYER_NAME_FTS_STALE_VALUE = "fts5_unavailable_stale"
+
+
+def probe_fts5_trigram() -> Tuple[bool, str]:
+    """Checks, with a real throwaway virtual table, that this process's SQLite can do FTS5 with
+    the trigram tokenizer (what player_name_fts needs). Returns (ok, detail).
+
+    Why a real probe: `CREATE VIRTUAL TABLE IF NOT EXISTS player_name_fts` is a silent no-op on
+    every restart after the first, because the table already exists — so a Python whose bundled
+    SQLite has no FTS5 passed schema creation and only failed later, inside the war-write batch
+    transactions, as `no such module: fts5`. 2026-12-05: the PROD NAS's Python package updated to
+    a build with SQLite 3.54.1 compiled without FTS (the previous one had 3.45.2 with it), which
+    rolled back every orphaned-CWL / Phase-3 flush for a day. Uses the stdlib `sqlite3`, the same
+    module the bot's connections (and aiosqlite) use, so the answer holds for them too."""
+    import sqlite3
+    conn = None
+    try:
+        conn = sqlite3.connect(":memory:")
+        conn.execute("CREATE VIRTUAL TABLE temp._fts5_probe USING fts5(name, tokenize='trigram')")
+        conn.execute("INSERT INTO _fts5_probe (name) VALUES ('probe')")
+        hit = conn.execute("SELECT COUNT(*) FROM _fts5_probe WHERE _fts5_probe MATCH '\"rob\"'").fetchone()[0]
+        if hit != 1:
+            return False, f"FTS5 trigram MATCH returned {hit} rows for a known hit (SQLite {sqlite3.sqlite_version})"
+        return True, f"SQLite {sqlite3.sqlite_version}"
+    except sqlite3.Error as e:
+        return False, f"{e} (SQLite {sqlite3.sqlite_version})"
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _is_missing_fts5_error(e: BaseException) -> bool:
+    """True for SQLite's `no such module: fts5` (also fts4/fts3 wording, and an unknown
+    tokenizer) — the signature of a SQLite build without FTS5."""
+    msg = str(e).lower()
+    return "no such module" in msg or "no such tokenizer" in msg
 
 # Every CWL preference column of user_players (plans/cwl-personal-hub.md Phase 0 and later). The
 # single list get_user() loads and _replace_user_players_rows() preserves — a column missing here
@@ -768,6 +807,14 @@ class WarHistoryDB:
     # get_global_db_statistics_sync()'s persistence step and
     # preload_global_db_statistics_from_snapshot().
     _GLOBAL_STATS_METADATA_KEY = "global_db_statistics_snapshot"
+
+    # False once this process's SQLite is known to lack FTS5 (startup probe, or a runtime
+    # "no such module" caught by a writer). While False, player_name_fts is neither written nor
+    # queried: writers keep player_name_search current (plain table) and name search falls back
+    # to a substring scan over it. Class-level default so a manager built without __init__ (tests)
+    # behaves as before.
+    _fts5_available: bool = True
+    _fts5_failure_logged: bool = False
 
     def __init__(self):
         """Initialize database manager (connection created in initialize())."""
@@ -1931,11 +1978,25 @@ class WarHistoryDB:
                 name_lower  TEXT NOT NULL
             )
         """)
-        await self._conn.execute("""
-            CREATE VIRTUAL TABLE IF NOT EXISTS player_name_fts USING fts5(
-                player_tag UNINDEXED, name, tokenize='trigram'
+        # Real FTS5 probe first (see probe_fts5_trigram): the IF NOT EXISTS below can't notice a
+        # SQLite without FTS5 once the table exists. Without FTS5 the bot keeps running — name
+        # search degrades to a slower substring scan, war batches are unaffected.
+        _fts_ok, _fts_detail = await asyncio.to_thread(probe_fts5_trigram)
+        self._fts5_available = _fts_ok
+        if _fts_ok:
+            await self._conn.execute("""
+                CREATE VIRTUAL TABLE IF NOT EXISTS player_name_fts USING fts5(
+                    player_tag UNINDEXED, name, tokenize='trigram'
+                )
+            """)
+        else:
+            self._fts5_failure_logged = True
+            logging.critical(
+                f"[DB-SCHEMA] FTS5 (trigram) is NOT available in this Python's SQLite: {_fts_detail}. "
+                f"Player-name search (/whois, CWL guest search) falls back to a slower substring scan "
+                f"and player_name_fts is no longer maintained. Fix the interpreter (a Python/SQLite "
+                f"build with FTS5); the index is rebuilt automatically on the next startup that has it."
             )
-        """)
 
         # Maindata tables
         logging.info("[DB-SCHEMA] Verifying maindata tables...")
@@ -2151,6 +2212,23 @@ class WarHistoryDB:
 
         async with self._conn.execute("SELECT COUNT(*) FROM player_name_index") as cur:
             source_count = (await cur.fetchone())[0]
+
+        if not self._fts5_available:
+            # No FTS5 in this SQLite (2026-12-06): never touch player_name_fts. Mark it stale so the
+            # next FTS5-capable startup rebuilds it (writers stop maintaining it from here on), and
+            # only repair player_name_search — the plain table the fallback search reads.
+            if _rowid_scheme != PLAYER_NAME_FTS_STALE_VALUE:
+                await self.set_bot_metadata(PLAYER_NAME_FTS_ROWID_SCHEME_KEY, PLAYER_NAME_FTS_STALE_VALUE)
+            async with self._conn.execute("SELECT COUNT(*) FROM player_name_search") as cur:
+                target_count = (await cur.fetchone())[0]
+            if source_count != target_count:
+                logging.info(
+                    f"[DB-SCHEMA] Backfilling player_name_search only (FTS5 unavailable): "
+                    f"{source_count:,} source rows, {target_count:,} present"
+                )
+                await asyncio.to_thread(self._backfill_player_name_search_sync, False)
+            return
+
         if source_count == 0:
             if _needs_rowid_migration:
                 await self.set_bot_metadata(PLAYER_NAME_FTS_ROWID_SCHEME_KEY, PLAYER_NAME_FTS_ROWID_SCHEME_VALUE)
@@ -2173,7 +2251,7 @@ class WarHistoryDB:
             f"in {_time.monotonic() - _t0:.2f}s"
         )
 
-    def _backfill_player_name_search_sync(self) -> int:
+    def _backfill_player_name_search_sync(self, include_fts: bool = True) -> int:
         """Sync core of _backfill_player_name_search_if_needed — the actual heavy lifting (row
         fetch, Python-side tuple building, bulk DELETE+INSERT), run entirely on the sync
         connection so the caller can offload it via asyncio.to_thread() and keep the event loop
@@ -2183,17 +2261,23 @@ class WarHistoryDB:
         (one bulk SELECT, done entirely in SQLite/C) rather than computed per-row in Python — see
         PLAYER_NAME_FTS_ROWID_SCHEME_VALUE's own comment for why (v1 hashed every tag in Python
         and measured 355s for ~6.6M rows; this bulk-lookup version replaces that with a single
-        query)."""
+        query).
+
+        include_fts=False (SQLite without FTS5) rebuilds player_name_search alone."""
         with self._sync_conn() as conn:
             rows = conn.execute("SELECT player_tag, player_name FROM player_name_index").fetchall()
             pairs = [(row["player_tag"], row["player_name"]) for row in rows]
             with self._sync_write_lock:
                 conn.execute("DELETE FROM player_name_search")
-                conn.execute("DELETE FROM player_name_fts")
+                if include_fts:
+                    conn.execute("DELETE FROM player_name_fts")
                 conn.executemany(
                     "INSERT INTO player_name_search (player_tag, name, name_lower) VALUES (?, ?, ?)",
                     [(tag, name, name.lower()) for tag, name in pairs],
                 )
+                if not include_fts:
+                    conn.commit()
+                    return len(pairs)
                 tag_to_rowid = {
                     row["player_tag"]: row["rowid"]
                     for row in conn.execute("SELECT player_tag, rowid FROM player_name_search")
@@ -9022,15 +9106,38 @@ class WarHistoryDB:
             "SELECT player_tag, rowid FROM player_name_search WHERE player_tag IN ({placeholders})",
             [tag for tag, _ in tag_name_pairs],
         )
+        if not self._fts5_available:
+            return
         tag_to_rowid = {r["player_tag"]: r["rowid"] for r in resolved}
-        conn.executemany(
-            "DELETE FROM player_name_fts WHERE rowid = ?",
-            [(tag_to_rowid[tag],) for tag, _ in tag_name_pairs if tag in tag_to_rowid],
-        )
-        conn.executemany(
-            "INSERT INTO player_name_fts (rowid, player_tag, name) VALUES (?, ?, ?)",
-            [(tag_to_rowid[tag], tag, name) for tag, name in tag_name_pairs if tag in tag_to_rowid],
-        )
+        # Fail soft (2026-12-06): this runs INSIDE the war-write batch transactions, so a SQLite
+        # without FTS5 used to raise `no such module: fts5` here and roll back the whole batch
+        # (orphaned-CWL finalization, Phase-3 flush). The name index is a search convenience —
+        # never worth losing war data over. A failing statement leaves the transaction intact.
+        try:
+            conn.executemany(
+                "DELETE FROM player_name_fts WHERE rowid = ?",
+                [(tag_to_rowid[tag],) for tag, _ in tag_name_pairs if tag in tag_to_rowid],
+            )
+            conn.executemany(
+                "INSERT INTO player_name_fts (rowid, player_tag, name) VALUES (?, ?, ?)",
+                [(tag_to_rowid[tag], tag, name) for tag, name in tag_name_pairs if tag in tag_to_rowid],
+            )
+        except Exception as e:
+            if not _is_missing_fts5_error(e):
+                raise
+            self._mark_fts5_unavailable(e)
+
+    def _mark_fts5_unavailable(self, e: BaseException) -> None:
+        """Switches the FTS5 name index off for this process after a runtime 'no such module'
+        (the startup probe normally catches it first). Logs once; the next startup records the
+        index as stale (see _backfill_player_name_search_if_needed)."""
+        self._fts5_available = False
+        if not self._fts5_failure_logged:
+            self._fts5_failure_logged = True
+            logging.critical(
+                f"[DB-FTS5] player_name_fts unusable ({e}) — disabling FTS5 name search for this run; "
+                f"war writes continue, /whois and guest name search use a slower substring scan."
+            )
 
     def _upsert_player_name_index_in_conn(
         self,
@@ -9180,16 +9287,35 @@ class WarHistoryDB:
             return []
         literal = '"' + query.replace('"', '""') + '"'
         with self._sync_conn() as conn:
+            if self._fts5_available:
+                try:
+                    rows = conn.execute("""
+                        SELECT player_tag, name FROM player_name_fts
+                        WHERE player_name_fts MATCH ?
+                        ORDER BY name COLLATE NOCASE
+                        LIMIT ?
+                    """, (literal, limit)).fetchall()
+                    return [{"player_tag": row["player_tag"], "player_name": row["name"]} for row in rows]
+                except sqlite3.Error as e:
+                    if not _is_missing_fts5_error(e):
+                        logging.error(f"[DB-QUERY-SYNC] _search_player_names_fts_sync failed: {e}")
+                        return []
+                    self._mark_fts5_unavailable(e)
+            # No FTS5 (2026-12-06): substring scan over the plain player_name_search table.
+            # instr() on the stored lower-cased name = the same case-insensitive substring
+            # semantics as the trigram MATCH, without its index — a full scan, so slow on PROD's
+            # millions of rows, but correct. (name_lower is written by Python's str.lower(), and
+            # so is the needle.)
             try:
                 rows = conn.execute("""
-                    SELECT player_tag, name FROM player_name_fts
-                    WHERE player_name_fts MATCH ?
+                    SELECT player_tag, name FROM player_name_search
+                    WHERE instr(name_lower, ?) > 0
                     ORDER BY name COLLATE NOCASE
                     LIMIT ?
-                """, (literal, limit)).fetchall()
+                """, (query.lower(), limit)).fetchall()
                 return [{"player_tag": row["player_tag"], "player_name": row["name"]} for row in rows]
             except sqlite3.Error as e:
-                logging.error(f"[DB-QUERY-SYNC] _search_player_names_fts_sync failed: {e}")
+                logging.error(f"[DB-QUERY-SYNC] _search_player_names_fts_sync fallback failed: {e}")
                 return []
 
     def search_player_names_sync(self, query: str, limit: int = 25) -> List[Dict[str, str]]:

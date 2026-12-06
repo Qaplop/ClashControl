@@ -1,6 +1,21 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-12-06 (1)
+- Fixed: a SQLite without FTS5 no longer breaks war writes. PROD's Python package updated (restart
+  2026-12-05 10:22) to a build whose bundled SQLite 3.54.1 has no FTS5; the first write to
+  player_name_fts, inside the war-write batch transactions, raised `no such module: fts5` and rolled
+  back every orphaned-CWL finalization and Phase-3 flush (327 errors/day, deferred file moves piling up).
+  Startup never noticed (`CREATE VIRTUAL TABLE IF NOT EXISTS` is a no-op once the table exists).
+  Now: `probe_fts5_trigram()` at schema creation (CRITICAL log when unavailable); `_fts5_available`
+  switches the FTS index off - writers keep player_name_search current and skip player_name_fts
+  (a runtime `no such module` is caught too), name search (/whois, CWL guest search) falls back to an
+  instr() scan over player_name_search (same result, slower); the FTS table is marked stale and
+  rebuilt automatically on the first startup with an FTS5-capable Python. The root cause (the NAS
+  Python's SQLite) still has to be fixed on the NAS. Tests: tests/unit/test_fts5_unavailable_fallback.py (4072 tests pass).
+  Docs: DATABASE_ARCHITECTURE.md, copilot-instructions.md (Pitfall 49).
+  File: clashcontrol/db_manager.py, QBcore.py. Build 210.
+
 2026-12-05 (3)
 - Added: Town Hall 19 groundwork. New `MAX_TH_LEVEL = 19` (clashcontrol/constants.py); the CWL
   skill-factor debug output's "vs top TH" column used a hard-coded 18 and now follows it (label

@@ -543,6 +543,25 @@ Steps 9 & 11):
   search (`QBdiscordcmds.py`) uses a different, two-step design — see the 2026-08-18 dated entry
   further down — rather than calling `search_player_names_sync` directly, since it needs
   guild-member completeness a plain `LIMIT`-based query can't guarantee on its own.
+  **FTS5 is a property of the interpreter's SQLite, not of this repo (2026-12-06).** The
+  bot uses the SQLite bundled with whatever Python runs it, and a Python/package update can
+  silently change that: on 2026-12-05 the PROD NAS's Python package moved to a build with SQLite
+  3.54.1 compiled WITHOUT FTS3/4/5 (the previous one, 3.45.2, had it). Startup still passed —
+  `CREATE VIRTUAL TABLE IF NOT EXISTS player_name_fts` is a no-op once the table exists — and the
+  first write to it, inside the war-write batch transactions, raised `no such module: fts5` and
+  rolled the whole batch back (orphaned-CWL finalization and the Phase-3 flush failed every 5
+  minutes; deferred file moves piled up). Now: `probe_fts5_trigram()` runs at schema creation (a real
+  throwaway FTS5 trigram table) and logs CRITICAL when it fails; `WarHistoryDB._fts5_available`
+  then switches `player_name_fts` off — writers keep `player_name_search` current and skip the
+  FTS tables, name search (`_search_player_names_fts_sync`, i.e. `/whois` and CWL guest search)
+  falls back to an `instr(name_lower, ?)` scan over `player_name_search` (same case-insensitive
+  substring result, no index, slow on millions of rows). A runtime `no such module` caught by a
+  writer/search flips the same flag. While FTS5 is missing the metadata marker
+  `player_name_fts_rowid_scheme` is set to `PLAYER_NAME_FTS_STALE_VALUE`, so the first startup on
+  an FTS5-capable Python rebuilds `player_name_fts` from `player_name_index`. To check a
+  Python: `python -c "import sqlite3;print(sqlite3.connect(':memory:').execute('select
+  sqlite_compileoption_used(\"ENABLE_FTS5\")').fetchone())"` must print `(1,)`. Tests:
+  `tests/unit/test_fts5_unavailable_fallback.py`.
   - **2026-08-17 follow-up fix — `player_name_fts` rowid**: `player_tag` is declared `UNINDEXED`
     in the FTS5 schema, which only excludes it from full-text `MATCH` — it does NOT give SQLite
     any index for a plain equality lookup, so `DELETE FROM player_name_fts WHERE player_tag = ?`

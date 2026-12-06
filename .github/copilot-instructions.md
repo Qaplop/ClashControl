@@ -449,6 +449,8 @@ All pitfalls: short snippets + details in ../clashcontrol/docs/COPILOT_PITFALLS_
 
 48) coc.py war/clan objects are lazy and one-shot (`WarClan.members`, `ClanWarMember.attacks` are `cached_property`s over generators) → two threads reading one object raise `ValueError: generator already executing` and lose that save. `get_league_war()` returns the SAME instance for both clans of a CWL match, and Phase 1 saves each clan in its own `asyncio.to_thread`. Call `cache_manager.prime_war_lazy_properties(war)` on the loop thread before fanning an object out to threads (`get_league_war()` already does). Confirmed PROD 2026-11-01/02, Build 203. See Pitfall 69.
 
+49) A feature that needs an optional SQLite extension (FTS5 + trigram for `player_name_fts`) depends on the interpreter's bundled SQLite, which a Python/package update can swap without any repo change — and `CREATE VIRTUAL TABLE IF NOT EXISTS` is a silent no-op once the table exists, so startup passes and the first write inside a war-write batch transaction fails (`no such module: fts5`), rolling the whole batch back. Confirmed PROD 2026-12-05 (NAS Python package update → SQLite 3.54.1 without FTS; Build 208-209, not a code regression). Use a real probe at startup (`probe_fts5_trigram()`), keep such an index fail-soft (never let a search-index write abort war data), and give the reader a fallback (`_fts5_available`, `instr()` scan over `player_name_search`). Check a Python with `python -c "import sqlite3;print(sqlite3.connect(':memory:').execute('select sqlite_compileoption_used(\"ENABLE_FTS5\")').fetchone())"` → must be `(1,)`. 📖 ../clashcontrol/docs/DATABASE_ARCHITECTURE.md § player_name_search / player_name_fts.
+
 ---
 
 ## Implementation Workflow

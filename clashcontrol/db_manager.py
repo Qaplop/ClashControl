@@ -213,6 +213,39 @@ SUPERSEDED_INDEXES: Tuple[Tuple[str, str], ...] = (
     ("idx_ws_war_id", "sqlite_autoindex_war_summary_1"),
 )
 
+# Tables the nightly ANALYZE skips (Build 215). SQLite >= 3.46 computes EXACT row counts in ANALYZE even
+# with PRAGMA analysis_limit, which means reading every index of the table: 143-185 s cold on a DEV NVMe
+# copy, ~16 min on PROD (page cache ~7 GB vs ~100 GB of data), versus ~8 s on SQLite 3.45.2, which
+# estimated. Nightly maintenance went from ~15 to 30-35 min after PROD's SQLite changed on 2026-12-05,
+# and Discord commands are blocked meanwhile. These two tables only grow by ~1 %/month and their
+# selectivity never changes, so their statistics stay valid; PRAGMA optimize still analyzes them if
+# they are ever missing or far off.
+ANALYZE_SKIP_TABLES: frozenset = frozenset({"war_attacks", "war_summary"})
+
+
+def analyze_all_but_huge_tables(conn: Any, schemas: List[str]) -> Tuple[int, int]:
+    """ANALYZE every ordinary table in each schema except ANALYZE_SKIP_TABLES. A failing table is
+    logged and skipped (this runs unattended). Returns (analyzed, failed)."""
+    done = failed = 0
+    for schema in schemas:
+        names = [
+            r[0] for r in conn.execute(
+                f"SELECT name FROM {schema}.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' "
+                f"AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY name"
+            ).fetchall()
+        ]
+        for name in names:
+            if name in ANALYZE_SKIP_TABLES:
+                continue
+            try:
+                conn.execute(f'ANALYZE {schema}."{name.replace(chr(34), chr(34) * 2)}"')
+                done += 1
+            except Exception as e:
+                failed += 1
+                logging.warning(f"[DB-MAINT] ANALYZE {schema}.{name} failed: {e}")
+    return done, failed
+
+
 # SQLite's text for SQLITE_CORRUPT. An index REINDEX can repair shows up exactly like this.
 _SQLITE_CORRUPT_TEXT = "database disk image is malformed"
 
@@ -14089,7 +14122,7 @@ class WarHistoryDB:
              (tracker #0155: SQLite reported corruption). VACUUM rebuilds all indexes anyway.
              Main-only: 'history' only ever receives bulk INSERTs (never DELETEs) in normal
              operation, so it doesn't accumulate the freelist bloat VACUUM exists to reclaim.
-          3. ANALYZE + PRAGMA optimize (always last, so statistics reflect the final B-tree
+          3. ANALYZE (all tables except ANALYZE_SKIP_TABLES, Build 215) + PRAGMA optimize (always last, so statistics reflect the final B-tree
              layout) — also unqualified, so it refreshes query-planner statistics for
              'history' tables too (critical for the hot+history UNION queries added by the
              DB split — those tables get zero statistics otherwise).
@@ -14433,11 +14466,19 @@ class WarHistoryDB:
 
                     # 3. ANALYZE (always last)
                     t_step = _time.monotonic()
-                    logging.info("[DB-MAINT] Step 3/3: ANALYZE + PRAGMA optimize...")
+                    logging.info(
+                        "[DB-MAINT] Step 3/3: ANALYZE (all tables except "
+                        f"{', '.join(sorted(ANALYZE_SKIP_TABLES))}) + PRAGMA optimize..."
+                    )
                     conn.execute("PRAGMA analysis_limit=1000")
-                    conn.execute("ANALYZE")
+                    _an_ok, _an_fail = analyze_all_but_huge_tables(
+                        conn, ["main"] + (["history"] if self.history_db_path else [])
+                    )
                     conn.execute("PRAGMA optimize")
-                    logging.info(f"[DB-MAINT] Step 3/3: ANALYZE done in {_time.monotonic() - t_step:.1f}s")
+                    logging.info(
+                        f"[DB-MAINT] Step 3/3: ANALYZE done in {_time.monotonic() - t_step:.1f}s "
+                        f"({_an_ok} table(s), {_an_fail} failed)"
+                    )
                     msgs.append("ANALYZE+optimize")
 
                     elapsed = _time.monotonic() - t_start

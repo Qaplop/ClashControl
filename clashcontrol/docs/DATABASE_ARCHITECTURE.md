@@ -2302,3 +2302,17 @@ insurance, and `REINDEX` is a safe, non-destructive fix for this class of issue.
 **Documentation:**
 - Architecture: `clashcontrol/docs/CODE_STRUCTURE.md`
 - Migration checklist: `MIGRATION_CHECKLIST.md`
+
+### 2026-12-07: Nightly ANALYZE skips war_attacks / war_summary (Build 215)
+- **Symptom:** nightly maintenance 14-17 min until 2026-12-05, 30-35 min on 12-06/12-07; Step 3/3 ANALYZE
+  went from ~8 s to 939/988 s while commands are blocked (`db_maintenance_mode`).
+- **Cause:** SQLite >= 3.46 computes exact row counts in `ANALYZE` even with `PRAGMA analysis_limit=1000` -
+  it reads every index of the table (89M-row `war_attacks`, ~7 GB page cache vs ~100 GB data on PROD). 3.45.2
+  (PROD before the 12-05 Python/requirements bump) estimated: ~2 s vs 107-185 s cold on the same copy, same
+  data. The code did not change; the SQLite library did. A warm second run takes 5-6 s on any version, so
+  measure ANALYZE cold (fresh file copy) or you will not see it.
+- **Fix:** `analyze_all_but_huge_tables()` (all tables of main + history except `ANALYZE_SKIP_TABLES`),
+  then `PRAGMA optimize`. Statistics for the two huge tables stay valid (selectivity is stable, rows grow
+  ~1 %/month); `PRAGMA optimize` still analyzes a table whose statistics are missing or far off.
+- **Rule:** never put an unqualified `ANALYZE` back into nightly maintenance; re-measure ANALYZE cold after any SQLite
+  version change (the version is logged at startup as the `SQLite:` line).

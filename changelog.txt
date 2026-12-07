@@ -1,6 +1,22 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-12-07 (1)
+- Fixed: nightly maintenance doubled to 30-35 min (6 and 7 Dec; 14-17 min before) because its ANALYZE step
+  went from ~8 s to ~16 min (939 s / 988 s), blocking Discord commands for that time. Cause: PROD's SQLite
+  changed on 2026-12-05 (Python 3.14.10 / requirements bump: 3.54.1, then pysqlite3 3.51.1); SQLite >= 3.46
+  computes exact row counts in ANALYZE even with `analysis_limit=1000`, i.e. reads every index of
+  war_attacks (~89M rows), while 3.45.2 estimated. Verified on identical scratch copies of the 40 GB DEV
+  main DB: ANALYZE war_attacks 107-185 s cold on 3.50.4 vs ~2 s on 3.45.2 (official sqlite3.exe 3.45.2),
+  5-6 s warm. Not caused by the 12-05 FTS5 work or any code change. Now step 3 analyzes every table in main
+  and history EXCEPT war_attacks / war_summary (`ANALYZE_SKIP_TABLES`, `analyze_all_but_huge_tables()`),
+  then `PRAGMA optimize` (re-analyzes a table only if its statistics are missing or far off). Their
+  selectivity does not change (rows grow ~1 %/month), so existing statistics stay valid. Measured on a cold
+  scratch copy of the main DB: step 3 total 8.4 s instead of 112-185 s. Dropping idx_wa_war_clan /
+  idx_ws_war_id (Build 214) also cuts ~20-40 % of a full ANALYZE.
+  Tests: test_nightly_maintenance_reindex_on_demand.py (TestAnalyzeSkipsHugeTables). Docs:
+  DATABASE_ARCHITECTURE.md. Files: clashcontrol/db_manager.py, QBcore.py. Build 215.
+
 2026-12-06 (5)
 - Changed: two SQLite performance fixes found by the SQLite-vs-PostgreSQL benchmark (no behaviour change).
   (1) Guest tag-prefix search (`search_player_tags_by_prefix_sync`) used `player_tag LIKE 'x%'`; SQLite's default

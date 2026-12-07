@@ -15,7 +15,9 @@ import sqlite3
 import pytest
 
 import QBcore
-from clashcontrol.db_manager import SUPERSEDED_INDEXES, WarHistoryDB, install_db_corruption_watcher
+from clashcontrol.db_manager import (
+    ANALYZE_SKIP_TABLES, SUPERSEDED_INDEXES, WarHistoryDB, analyze_all_but_huge_tables, install_db_corruption_watcher,
+)
 
 
 def _index_names(path: str) -> set:
@@ -182,3 +184,49 @@ class TestCorruptionWatcher:
         logging.error("first: database disk image is malformed")
         logging.error("second: database disk image is malformed")
         assert QBcore.db_reindex_requested.startswith("first")
+
+
+class TestAnalyzeSkipsHugeTables:
+    """Build 215: SQLite >= 3.46 reads every index of a table for an exact row count in ANALYZE (16 min on
+    PROD, 8 s on 3.45.2); war_attacks / war_summary are skipped, everything else is still analyzed."""
+
+    def _db(self, path):
+        c = sqlite3.connect(path, isolation_level=None)
+        for t in ("war_attacks", "war_summary", "small_one", "my tbl"):
+            c.execute(f'CREATE TABLE "{t}" (id INTEGER PRIMARY KEY, k TEXT)')
+            c.execute(f'CREATE INDEX "idx_{t.replace(" ", "_")}_k" ON "{t}"(k)')
+            c.executemany(f'INSERT INTO "{t}" (k) VALUES (?)', [(str(i % 7),) for i in range(200)])
+        return c
+
+    def test_skips_the_huge_tables_and_analyzes_the_rest(self, tmp_path):
+        c = self._db(str(tmp_path / "a.db"))
+        done, failed = analyze_all_but_huge_tables(c, ["main"])
+        tables = {r[0] for r in c.execute("SELECT DISTINCT tbl FROM sqlite_stat1")}
+        assert tables == {"small_one", "my tbl"}
+        assert (done, failed) == (2, 0)
+        assert ANALYZE_SKIP_TABLES == {"war_attacks", "war_summary"}
+
+    def test_covers_an_attached_schema(self, tmp_path):
+        c = self._db(str(tmp_path / "a.db"))
+        h = self._db(str(tmp_path / "h.db"))
+        h.close()
+        c.execute("ATTACH DATABASE ? AS history", (str(tmp_path / "h.db"),))
+        done, _ = analyze_all_but_huge_tables(c, ["main", "history"])
+        assert done == 4
+        assert not list(c.execute("SELECT 1 FROM history.sqlite_stat1 WHERE tbl='war_attacks'"))
+
+    async def test_nightly_maintenance_uses_the_helper_for_both_schemas(self, db, monkeypatch):
+        """Step 3 must not call a bare ANALYZE (which would scan the war tables again). PRAGMA optimize may
+        still analyze a table that has no statistics at all; that is intended and cheap once they exist."""
+        import clashcontrol.db_manager as mod
+        d, _ = db
+        calls = []
+
+        def fake(conn, schemas):
+            calls.append(list(schemas))
+            return (0, 0)
+
+        monkeypatch.setattr(mod, "analyze_all_but_huge_tables", fake)
+        result = await d.nightly_db_maintenance()
+        assert calls == [["main", "history"]]
+        assert "ANALYZE+optimize" in result

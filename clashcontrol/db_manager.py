@@ -217,10 +217,46 @@ SUPERSEDED_INDEXES: Tuple[Tuple[str, str], ...] = (
 # with PRAGMA analysis_limit, which means reading every index of the table: 143-185 s cold on a DEV NVMe
 # copy, ~16 min on PROD (page cache ~7 GB vs ~100 GB of data), versus ~8 s on SQLite 3.45.2, which
 # estimated. Nightly maintenance went from ~15 to 30-35 min after PROD's SQLite changed on 2026-12-05,
-# and Discord commands are blocked meanwhile. These two tables only grow by ~1 %/month and their
-# selectivity never changes, so their statistics stay valid; PRAGMA optimize still analyzes them if
-# they are ever missing or far off.
+# and Discord commands are blocked meanwhile. main's war tables are steady (~88M rows: the nightly
+# migration moves out what comes in) but history.war_attacks gains ~1M rows/day (~16 %/month, 183M rows on
+# 2026-12-07), so its statistics DO age. Plan choice tolerates a 2x error (3.45.2 wrote row counts 2x off
+# for months), but PRAGMA optimize only re-analyzes after ~10x growth (tested), i.e. effectively never,
+# so log_war_stats_staleness() warns once the stored row count is WAR_STATS_STALE_RATIO off.
 ANALYZE_SKIP_TABLES: frozenset = frozenset({"war_attacks", "war_summary"})
+
+# history.war_attacks: warn when its current row count (HISTORY_WA_COUNT_KEY) is this many times the row
+# count in sqlite_stat1 (~2.7 months at the current growth; plans stay fine up to ~2x).
+WAR_STATS_STALE_RATIO = 1.5
+
+
+def log_war_stats_staleness(conn: Any) -> Optional[float]:
+    """Warn (nightly maintenance) when history.war_attacks' statistics lag its real size. Compares the
+    largest row count in history.sqlite_stat1 for the table (the partial index idx_wa_zero_attacks has a
+    smaller one) with the running row count in bot_metadata (HISTORY_WA_COUNT_KEY). Returns current/stat
+    or None when either is unavailable. Never raises: this is advisory and runs unattended."""
+    import json
+    try:
+        rows = conn.execute("SELECT stat FROM history.sqlite_stat1 WHERE tbl = 'war_attacks'").fetchall()
+        stat_rows = max(int(str(r[0]).split()[0]) for r in rows) if rows else 0
+        meta = conn.execute("SELECT value FROM main.bot_metadata WHERE key = ?", (HISTORY_WA_COUNT_KEY,)).fetchone()
+        current = int(json.loads(meta[0])["count"]) if meta else 0
+    except Exception as e:
+        logging.info(f"[DB-MAINT] War-table statistics check skipped: {e}")
+        return None
+    if stat_rows <= 0 or current <= 0:
+        return None
+    ratio = current / stat_rows
+    msg = (f"history.war_attacks has {current:,} rows, its ANALYZE statistics say {stat_rows:,} "
+           f"({ratio:.2f}x)")
+    if ratio >= WAR_STATS_STALE_RATIO:
+        logging.warning(
+            f"[DB-MAINT] War-table statistics are stale: {msg}. Plans stay fine up to ~2x; refresh with a "
+            f"cold ANALYZE of war_attacks/war_summary (~16 min on PROD, reads only; schedule it outside "
+            f"peak hours) — see DATABASE_ARCHITECTURE.md 2026-12-07."
+        )
+    else:
+        logging.info(f"[DB-MAINT] War-table statistics OK: {msg}")
+    return ratio
 
 
 def analyze_all_but_huge_tables(conn: Any, schemas: List[str]) -> Tuple[int, int]:
@@ -14475,6 +14511,8 @@ class WarHistoryDB:
                         conn, ["main"] + (["history"] if self.history_db_path else [])
                     )
                     conn.execute("PRAGMA optimize")
+                    if self.history_db_path:
+                        log_war_stats_staleness(conn)
                     logging.info(
                         f"[DB-MAINT] Step 3/3: ANALYZE done in {_time.monotonic() - t_step:.1f}s "
                         f"({_an_ok} table(s), {_an_fail} failed)"

@@ -2312,7 +2312,15 @@ insurance, and `REINDEX` is a safe, non-destructive fix for this class of issue.
   data. The code did not change; the SQLite library did. A warm second run takes 5-6 s on any version, so
   measure ANALYZE cold (fresh file copy) or you will not see it.
 - **Fix:** `analyze_all_but_huge_tables()` (all tables of main + history except `ANALYZE_SKIP_TABLES`),
-  then `PRAGMA optimize`. Statistics for the two huge tables stay valid (selectivity is stable, rows grow
-  ~1 %/month); `PRAGMA optimize` still analyzes a table whose statistics are missing or far off.
+  then `PRAGMA optimize`.
+- **Staleness (the trade-off):** the skipped tables' statistics age. main's war tables are steady (~88M rows),
+  but `history.war_attacks` gains ~1M rows/day (~16 %/month; 183M rows on 2026-12-07). Plans tolerate about 2x
+  (SQLite 3.45.2 wrote row counts 2x off for months without trouble) but `PRAGMA optimize` only re-analyzes
+  after roughly 10x growth (tested: 1,000 rows stayed at 8x, refreshed at 16x), so it will not catch this.
+  `log_war_stats_staleness()` compares the row count in `history.sqlite_stat1` with the running count
+  (`HISTORY_WA_COUNT_KEY`) every night: `[DB-MAINT] War-table statistics OK/stale: ... (N.NNx)`, WARNING at
+  `WAR_STATS_STALE_RATIO` = 1.5x (~2.7 months at the current growth). When it fires: run a cold ANALYZE of
+  `war_attacks`/`war_summary` (~16 min on PROD; only the final stat write needs the write lock, so do it on its own
+  connection outside `db_maintenance_mode`), or build that as a background job.
 - **Rule:** never put an unqualified `ANALYZE` back into nightly maintenance; re-measure ANALYZE cold after any SQLite
   version change (the version is logged at startup as the `SQLite:` line).

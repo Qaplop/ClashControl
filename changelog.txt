@@ -10,11 +10,13 @@ Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but
   main DB: ANALYZE war_attacks 107-185 s cold on 3.50.4 vs ~2 s on 3.45.2 (official sqlite3.exe 3.45.2),
   5-6 s warm. Not caused by the 12-05 FTS5 work or any code change. Now step 3 analyzes every table in main
   and history EXCEPT war_attacks / war_summary (`ANALYZE_SKIP_TABLES`, `analyze_all_but_huge_tables()`),
-  then `PRAGMA optimize` (re-analyzes a table only if its statistics are missing or far off). Their
-  selectivity does not change (rows grow ~1 %/month), so existing statistics stay valid. Measured on a cold
+  then `PRAGMA optimize`. Statistics of the skipped tables do age: main is steady (~88M rows) but
+  history.war_attacks gains ~1M rows/day (~16 %/month, 183M rows). Plans tolerate a 2x error (3.45.2 wrote
+  row counts 2x off for months) but optimize only re-analyzes after ~10x growth (tested), so nightly now
+  logs `[DB-MAINT] War-table statistics OK/stale: ... (N.NNx)` and WARNs at >= 1.5x (~2.7 months out). Measured on a cold
   scratch copy of the main DB: step 3 total 8.4 s instead of 112-185 s. Dropping idx_wa_war_clan /
   idx_ws_war_id (Build 214) also cuts ~20-40 % of a full ANALYZE.
-  Tests: test_nightly_maintenance_reindex_on_demand.py (TestAnalyzeSkipsHugeTables). Docs:
+  Tests: test_nightly_maintenance_reindex_on_demand.py (TestAnalyzeSkipsHugeTables, TestWarStatsStaleness). Docs:
   DATABASE_ARCHITECTURE.md. Files: clashcontrol/db_manager.py, QBcore.py. Build 215.
 
 2026-12-06 (5)

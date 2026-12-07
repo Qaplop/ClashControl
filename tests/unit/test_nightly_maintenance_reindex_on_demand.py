@@ -16,7 +16,8 @@ import pytest
 
 import QBcore
 from clashcontrol.db_manager import (
-    ANALYZE_SKIP_TABLES, SUPERSEDED_INDEXES, WarHistoryDB, analyze_all_but_huge_tables, install_db_corruption_watcher,
+    ANALYZE_SKIP_TABLES, HISTORY_WA_COUNT_KEY, SUPERSEDED_INDEXES, WAR_STATS_STALE_RATIO, WarHistoryDB,
+    analyze_all_but_huge_tables, install_db_corruption_watcher, log_war_stats_staleness,
 )
 
 
@@ -230,3 +231,49 @@ class TestAnalyzeSkipsHugeTables:
         result = await d.nightly_db_maintenance()
         assert calls == [["main", "history"]]
         assert "ANALYZE+optimize" in result
+
+
+class TestWarStatsStaleness:
+    """The skipped war tables' statistics age (history.war_attacks +~16 %/month); nightly warns at 1.5x."""
+
+    def _conn(self, tmp_path, stat_rows, current):
+        import json
+        c = sqlite3.connect(str(tmp_path / "m.db"), isolation_level=None)
+        c.execute("CREATE TABLE bot_metadata (key TEXT PRIMARY KEY, value TEXT)")
+        if current is not None:
+            c.execute("INSERT INTO bot_metadata VALUES (?, ?)", (HISTORY_WA_COUNT_KEY, json.dumps({"count": current})))
+        h = sqlite3.connect(str(tmp_path / "h.db"), isolation_level=None)
+        h.execute("CREATE TABLE war_attacks (id INTEGER PRIMARY KEY, k INT)")
+        h.execute("CREATE INDEX i1 ON war_attacks(k)")
+        h.execute("CREATE INDEX i_partial ON war_attacks(k) WHERE k = 0")
+        h.executemany("INSERT INTO war_attacks (k) VALUES (?)", [(i % 5,) for i in range(50)])
+        h.execute("ANALYZE")
+        h.execute("UPDATE sqlite_stat1 SET stat = ? WHERE idx = 'i1'", (f"{stat_rows} 10",))
+        h.execute("UPDATE sqlite_stat1 SET stat = '10 10' WHERE idx = 'i_partial'")
+        h.close()
+        c.execute("ATTACH DATABASE ? AS history", (str(tmp_path / "h.db"),))
+        return c
+
+    def test_ok_below_the_ratio(self, tmp_path, caplog):
+        c = self._conn(tmp_path, 1000, 1200)
+        with caplog.at_level(logging.INFO):
+            ratio = log_war_stats_staleness(c)
+        assert ratio == pytest.approx(1.2)
+        assert "statistics OK" in caplog.text and "stale" not in caplog.text
+
+    def test_warns_at_the_ratio(self, tmp_path, caplog):
+        c = self._conn(tmp_path, 1000, int(1000 * WAR_STATS_STALE_RATIO))
+        with caplog.at_level(logging.INFO):
+            assert log_war_stats_staleness(c) >= WAR_STATS_STALE_RATIO
+        assert any(r.levelno == logging.WARNING and "statistics are stale" in r.getMessage() for r in caplog.records)
+
+    def test_partial_index_row_count_is_ignored(self, tmp_path):
+        # i_partial says 10 rows; the table-wide count (1000) must be used, not the smallest/first one.
+        c = self._conn(tmp_path, 1000, 1000)
+        assert log_war_stats_staleness(c) == pytest.approx(1.0)
+
+    def test_unavailable_is_none_and_never_raises(self, tmp_path):
+        assert log_war_stats_staleness(self._conn(tmp_path, 1000, None)) is None
+        bare = sqlite3.connect(":memory:")
+        assert log_war_stats_staleness(bare) is None
+

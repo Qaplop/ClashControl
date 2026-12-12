@@ -113,3 +113,15 @@ def test_enabled_by_default_on_prod_only():
     if os.getenv("DAILY_LOG_SUMMARY_ENABLED") is not None:
         pytest.skip("DAILY_LOG_SUMMARY_ENABLED is set explicitly in this environment")
     assert CONFIG.daily_log_summary_enabled is (not CONFIG.is_dev_mode)
+
+
+def test_gc_and_non_gc_stalls_are_separate_groups(tmp_path):
+    """#0163: the [LOOP-LAG] GC / NON-GC suffix splits the stall lines into two patterns."""
+    path = _write_log(tmp_path, [
+        "2026-09-25 01:00:00,000 [WARNING] [LOOP-LAG] Event loop stalled 5.10s — unservable; gc=4.90s (gen-2) → GC",
+        "2026-09-25 02:00:00,000 [WARNING] [LOOP-LAG] Event loop stalled 7.35s — unservable; gc=6.80s (gen-2) → GC",
+        "2026-09-25 03:00:00,000 [WARNING] [LOOP-LAG] Event loop stalled 2.40s — unservable; gc=0.00s (gen--1) → NON-GC",
+    ])
+    s = dls.summarize_log_day(str(tmp_path), DAY, files=[path])
+    counts = sorted(g.count for g in s.warnings.values())
+    assert counts == [1, 2]

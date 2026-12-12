@@ -994,3 +994,44 @@ by identity". Do not unfreeze to make referrers visible — see the GC policy ab
 `tracemalloc.take_snapshot()`. The snapshot holds one tuple per traced block (13.7 M on
 2026-10-03); `gc.get_objects()` lists the youngest objects first, so a census after it hit the
 5 M scan cap on those tuples alone (that profile reported 4,990,878 tuples and 317 dicts).
+
+
+## Stall diagnostics: what blocks the event loop, and was it GC? (tracker #0163)
+
+`[LOOP-LAG]` says THAT the loop stalled; these tools say WHAT was running. Evidence and design:
+`plans/tracker-0163-event-loop-stalls.md` (implemented from its sections 3-4; the fix candidates in section 5
+wait for PROD data).
+
+| Tool | Log tag | What it tells you |
+|---|---|---|
+| Stack sampler (daemon thread) | `[LOOP-STALL]` WARNING | The loop thread's stack (innermost frame LAST), running task + coroutine, update-cycle phase, once the loop has been silent for `LOOP_STALL_STACK_AFTER_S` (2.0 s). A second sample only at 3x that. At most `LOOP_STALL_STACK_MAX_PER_HOUR` (20) per hour. `LOOP_STALL_STACKS=0` disables. |
+| GC classification | suffix of `[LOOP-LAG] Event loop stalled ...` | `gc=N.NNs (gen-N) -> GC` when >=70 % of the stall was inside collections, else `-> NON-GC`. GC-dominated stalls get a one-line INFO `[LOOP-STALL] ... no stack sampled` instead of a stack: the collector holds the GIL, so the sampler thread only wakes AFTER it and a stack would be meaningless. |
+| 300 s summary | `[LOOP-LAG] Last 300s: ... gc_stalls=N non_gc_stalls=M` | Trend of the two kinds. |
+| Heap census | `[HEAP-CENSUS]` (nightly, after `[GC-ATTRIBUTION]`) | Top-20 live object types and delta vs the previous night: which structure grows with uptime (and therefore lengthens the full GC pass). `HEAP_CENSUS_NIGHTLY=0` disables. |
+| Gauges | `[MEM-GAUGES]` | `clan_history=<clans>/<rows>`, `history_cache=<entries>/<rows>`, and sizes of the lazily-filled never-evicted caches `league_war_cache`, `league_group_cache`, `player_cache`, `clan_name_cache`, `clan_dt_cache`. |
+
+### Reading a `[LOOP-STALL]`
+
+* The LAST line of the stack is the code that was executing; the lines above are its callers. A sync
+  function under `async` code (a DB call, a file read, `json` of a big payload) is the typical culprit.
+* `task=... coro=...` names what the loop was stepping; `phase=` is `QBcore.current_cycle_phase`, set at the
+  update-cycle phase boundaries (`phase3-file-processing`, `raid-update`, `sleep`, `nightly-maintenance`, ...).
+  `idle` / `sleep` with a user-command coroutine points at a command handler, not the cycle.
+* `task=unknown` means the cross-thread task lookup failed; the stack is still valid.
+* A stack sample is a snapshot at ~2 s, not the start of the stall; a long stall with two samples showing the
+  same frame is the strongest evidence.
+
+### Evaluating after a PROD run (2-3 days)
+
+```
+grep -c "NON-GC" logs/*.log                      # stalls GC does not explain
+grep -A25 "\[LOOP-STALL\] loop blocked" logs/*.log   # the stacks
+grep "HEAP-CENSUS" logs/*.log                    # nightly growth by type
+```
+
+`daily_log_summary` already groups GC and NON-GC stall lines separately (it normalises numbers). If NON-GC
+stacks name one function, that function is the fix target; if nearly everything is GC, the lever is the live
+object count (see `[HEAP-CENSUS]` / the `[MEM-GAUGES]` row counts), not code.
+
+Design constraints worth keeping: the sampler reads `sys._current_frames()` from another thread (read-only,
+cheap), never logs locals or argument values (user data), never raises, and costs one `Event.wait(0.25)` wakeup.

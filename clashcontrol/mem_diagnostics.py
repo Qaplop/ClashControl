@@ -90,7 +90,22 @@ def format_mem_gauges(cache: Any, coc_client: Any = None) -> str:
     _add("temp_war_stats", lambda: len(cache.temp_war_stats))
     _add("temp_war_meta", lambda: len(cache.temp_war_metadata))
     _add("notif_state", lambda: len(cache.notification_state))
-    _add("history_cache", lambda: len(cache.history_cache))
+
+    def _entries_rows(mapping: Any) -> str:
+        # "<keys>/<total rows>" for a dict whose values are lists of records.
+        return f"{len(mapping)}/{sum(len(v) for v in mapping.values())}"
+
+    # Tracker #0163: the lazily-filled, never-evicted CACHE containers whose size grows with
+    # uptime and therefore with the cost of a full GC pass. clan_history and history_cache are
+    # the prime suspects (both hold war-record lists); the rest are cheap len() checks.
+    # O(clans)/O(entries) per cycle — a few hundred integers, no allocation worth mentioning.
+    _add("clan_history", lambda: _entries_rows(cache.clan_history))
+    _add("history_cache", lambda: _entries_rows(cache.history_cache))
+    _add("league_war_cache", lambda: len(cache._league_war_cache))
+    _add("league_group_cache", lambda: len(cache._league_group_cache))
+    _add("player_cache", lambda: len(cache._player_cache))
+    _add("clan_name_cache", lambda: len(cache.clan_name_cache))
+    _add("clan_dt_cache", lambda: len(cache.clan_dt_cache))
 
     def _tasks() -> int:
         return len(asyncio.all_tasks(asyncio.get_running_loop()))
@@ -447,3 +462,64 @@ def _walk_chains(
             out.append(f"        (max depth {max_depth} reached)")
         chain["cur"] = None  # drop the sample reference promptly
     return out
+
+
+# ---------------------------------------------------------------------------------------------
+# Nightly heap census (tracker #0163)
+# ---------------------------------------------------------------------------------------------
+
+_previous_census: Optional["Counter[str]"] = None
+
+
+def heap_census(objects: Optional[Iterable[Any]] = None, top: int = 20) -> "Counter[str]":
+    """Count gc-tracked (unfrozen) objects by type name. Pass ``objects`` to reuse a list."""
+    census: "Counter[str]" = Counter()
+    for obj in (gc.get_objects() if objects is None else objects):
+        t = type(obj)
+        census[f"{t.__module__}.{t.__qualname__}"] += 1
+    return census
+
+
+def format_heap_census(
+    census: "Counter[str]", previous: Optional["Counter[str]"], duration_s: float, top: int = 20
+) -> List[str]:
+    """Render ``[HEAP-CENSUS]`` log lines: totals, top types, and the delta vs. the last census."""
+    total = sum(census.values())
+    lines = [
+        "[HEAP-CENSUS] %s live tracked objects, %s types, census took %.2fs "
+        "(frozen startup objects are excluded)" % (f"{total:,}", f"{len(census):,}", duration_s)
+    ]
+    for name, n in census.most_common(top):
+        if previous is None:
+            lines.append("[HEAP-CENSUS]   %-52s %12s" % (name, f"{n:,}"))
+        else:
+            lines.append(
+                "[HEAP-CENSUS]   %-52s %12s  (%+d vs previous)" % (name, f"{n:,}", n - previous.get(name, 0))
+            )
+    if previous is not None:
+        deltas = sorted(
+            ((census.get(k, 0) - previous.get(k, 0), k) for k in set(census) | set(previous)), reverse=True
+        )
+        grown = [f"{k} {d:+,}" for d, k in deltas[:5] if d > 0]
+        if grown:
+            lines.append("[HEAP-CENSUS] fastest growth since previous census: " + "; ".join(grown))
+    return lines
+
+
+def run_heap_census(top: int = 20) -> List[str]:
+    """Take a census, compare to the previous one in this process, return the log lines.
+
+    Holds the GIL for the duration of ``gc.get_objects()`` (one C call, ~1-2 s at PROD heap size),
+    so call it only in the nightly window. The object list is released before returning —
+    keeping it would pin every object alive.
+    """
+    global _previous_census
+    t0 = time.perf_counter()
+    objs = gc.get_objects()
+    try:
+        census = heap_census(objs)
+    finally:
+        del objs
+    lines = format_heap_census(census, _previous_census, time.perf_counter() - t0, top)
+    _previous_census = census
+    return lines

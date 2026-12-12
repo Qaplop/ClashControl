@@ -1,10 +1,35 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-12-12 (3)
+- Added: event-loop stall diagnostics (tracker #0163, plan: plans/tracker-0163-event-loop-stalls.md sections 3-4;
+  diagnostics only - NO behaviour change, the fix candidates in section 5 are deliberately not started). PROD logs
+  [LOOP-LAG] stalls of 5-9 s whose cause was unknown. New: (I1) a daemon thread `loop-stall-sampler`
+  (clashcontrol/loop_diagnostics.py) that, when the event loop has not run for LOOP_STALL_STACK_AFTER_S (2.0 s), logs
+  ONE `[LOOP-STALL]` WARNING with the loop thread's stack (innermost last, no source/locals), the running task name /
+  coroutine and the update-cycle phase; a second sample only past 3x that; max LOOP_STALL_STACK_MAX_PER_HOUR (20)/hour,
+  disable with LOOP_STALL_STACKS=0. (I2) a GC ring fed by the existing gc callback: every `[LOOP-LAG] Event loop
+  stalled ...` line now ends `; gc=N.NNs (gen-N) -> GC` or `-> NON-GC` (>=70 % of the stall inside collections = GC);
+  a GC-dominated stall gets a one-line INFO instead of a stack (the collector holds the GIL, a stack would be
+  meaningless); the 300 s summary gains `gc_stalls=N non_gc_stalls=M`; daily_log_summary groups the two kinds
+  separately with no code change (it normalises numbers). (I3) nightly `[HEAP-CENSUS]` after `[GC-ATTRIBUTION]`: top-20
+  live object types + delta vs the previous night (HEAP_CENSUS_NIGHTLY=0 to disable). (I4) `[MEM-GAUGES]` now shows
+  `clan_history=<clans>/<rows>`, `history_cache=<entries>/<rows>` (was entries only) and the lazily-filled, never-evicted
+  caches league_war_cache, league_group_cache, player_cache, clan_name_cache, clan_dt_cache. (I5)
+  `QBcore.current_cycle_phase` set at update-cycle phase boundaries (phase1-fetch, prescan, phase1.5-cwl-recovery,
+  phase1.6-passive-refresh, phase2-orphan-cwl, phase3-file-processing, phase3b-finalize, cycle-tail, raid-update,
+  war-notifications, post-cycle, sleep, nightly-maintenance). Build 217. Docs: PERFORMANCE_TUNING.md "Stall diagnostics".
+  Noted, not changed: the nightly gc.collect pair in run_nightly_maintenance_routine runs AFTER
+  nightly_db_maintenance() has already unblocked commands (its comment still says they are blocked).
+  Tests: tests/unit/test_loop_diagnostics.py (15 new), test_loop_lag_levels.py (+1), test_daily_log_summary.py (+1);
+  .\run_tests.ps1 4144 passed.
+  Files: ClashControl.py, QBcore.py, clashcontrol/loop_diagnostics.py, clashcontrol/config.py,
+  clashcontrol/mem_diagnostics.py, clashcontrol/docs/PERFORMANCE_TUNING.md, tests/unit/*.
+
 2026-12-12 (2)
-- Changed: faster test loop (tracker #0165). `.un_tests.ps1` now runs the suite on up to 12 pytest-xdist workers:
+- Changed: faster test loop (tracker #0165). `.\run_tests.ps1` now runs the suite on up to 12 pytest-xdist workers:
   full suite ~195 s serial -> ~50 s (best of 5 stress runs at 12 workers: 47-62 s, all green). New
-  `.un_tests.ps1 -Changed [-Since REF]` runs only the test files that mention the changed modules plus the 20
+  `.\run_tests.ps1 -Changed [-Since REF]` runs only the test files that mention the changed modules plus the 20
   always-on source-scanning guard tests (selector: tests/changed_tests.py, falls back to the full suite when it cannot
   map a change; typical edit 20-40 of 220 test files). `-Serial` / `-Workers N` to opt out / cap. Parallel runs exposed two
   latent test-isolation bugs, both fixed: test_i18n_coverage left the GLOBAL TranslationManager pointing at fake data
@@ -13,7 +38,7 @@ Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but
   tests; it now probes a temp tree). A third, found by the first -Changed run: test_gc_policy_promotion asserted an exact
   reclaim count that stray garbage from other tests in the same process inflated (46,064 vs 40,000); its fixture now
   flushes with gc.collect(2) first. Added pytest-xdist==3.9.0 to requirements.txt, playbook updated (two-speed
-  convention + keep-tests-parallel-safe rule). Tests: .un_tests.ps1 4127 passed (8 new selector tests).
+  convention + keep-tests-parallel-safe rule). Tests: .\run_tests.ps1 4127 passed (8 new selector tests).
   Files: run_tests.ps1, tests/changed_tests.py, tests/unit/test_changed_tests_selector.py, tests/unit/test_gc_policy_promotion.py,
   tests/unit/test_i18n_coverage.py, tests/unit/test_build_identity.py, requirements.txt, .github/copilot-instructions.md.
   No bot code changed, no build bump.
@@ -23,7 +48,7 @@ Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but
   nightly DB part really does since Builds 214/215 and #0155: WAL checkpoint, VACUUM only when the free list is over the
   threshold, ANALYZE without the war tables (~10 s on a normal night); REINDEX runs only on request. The option text said
   "skip the long REINDEX/VACUUM/ANALYZE part" and the choice label "DB ANALYZE/REINDEX/VACUUM". Texts only, no behaviour
-  change (choice label 97 chars, option description 93 - both within Discord's 100 limit). Tests: .un_tests.ps1
+  change (choice label 97 chars, option description 93 - both within Discord's 100 limit). Tests: .\run_tests.ps1
   4119 passed, 4 deselected. Also the /help text of /admin in all 5 languages (en/de/es/la/zh), README.md. Files: QBdiscordcmds.py,
   ClashControl.py (docstring/log text), QBcore.py, clashcontrol/db_manager.py (comment), clashcontrol/translations/*.json,
   README.md, clashcontrol/docs/CODE_STRUCTURE.md. Build 216.

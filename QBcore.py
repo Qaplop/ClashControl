@@ -87,7 +87,13 @@ BOT_VERSION: str = "1.3.50"
 # .github/copilot-instructions.md.  BOT_VERSION answers "which release is this?";
 # BOT_BUILD answers "which edit of it is actually running?", which is the question that
 # matters when reading the server-machine's log after a file-copy deploy.
-BOT_BUILD: int = 216
+BOT_BUILD: int = 217
+
+# Coarse label of what the periodic update cycle is doing right now, written at phase
+# boundaries in ClashControl.py and read by the stall sampler (clashcontrol/loop_diagnostics.py,
+# tracker #0163) so a [LOOP-STALL] stack can be tied to a cycle phase.  Plain str assignment is
+# atomic; diagnostics only, never used for control flow.
+current_cycle_phase: str = "idle"
 
 
 def source_fingerprint() -> str:

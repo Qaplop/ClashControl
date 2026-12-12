@@ -325,6 +325,16 @@ class BotConfig:
     # a switch purely so the old behaviour can be restored for comparison without a code edit.
     gc_per_cycle_collect: bool = False
 
+    # --- Event-loop stall diagnostics (tracker #0163, plans/tracker-0163-event-loop-stalls.md) ---
+    # Diagnostic-only; none of these change bot behaviour. See clashcontrol/loop_diagnostics.py.
+    # A daemon thread logs the event-loop thread's stack as one [LOOP-STALL] WARNING when the loop
+    # has not run for loop_stall_stack_after_s seconds (a second sample at 3x that), capped per hour.
+    loop_stall_stacks: bool = True
+    loop_stall_stack_after_s: float = 2.0
+    loop_stall_stack_max_per_hour: int = 20
+    # Nightly [HEAP-CENSUS]: live (unfrozen) tracked objects by type, logged in the maintenance window.
+    heap_census_nightly: bool = True
+
     # --- RSS-triggered self-restart (tracker #0106, 2026-09-08) ----------------------------
     # A STOPGAP, not a fix. The Python heap still grows ~1 GB/hour on PROD and nothing found so
     # far explains it (the SQLite retuning above reduced SQLite's own footprint but did not
@@ -628,6 +638,18 @@ def load_config() -> BotConfig:
         gc_threshold1 = 30
     gc_per_cycle_collect = os.getenv("GC_PER_CYCLE_COLLECT", "").strip().lower() in ("1", "true", "yes")
 
+    # Event-loop stall diagnostics (tracker #0163) — see the dataclass fields.
+    loop_stall_stacks = os.getenv("LOOP_STALL_STACKS", "1").strip().lower() not in ("0", "false", "no")
+    try:
+        loop_stall_stack_after_s = max(0.5, float(os.getenv("LOOP_STALL_STACK_AFTER_S", "2.0")))
+    except ValueError:
+        loop_stall_stack_after_s = 2.0
+    try:
+        loop_stall_stack_max_per_hour = max(0, int(os.getenv("LOOP_STALL_STACK_MAX_PER_HOUR", "20")))
+    except ValueError:
+        loop_stall_stack_max_per_hour = 20
+    heap_census_nightly = os.getenv("HEAP_CENSUS_NIGHTLY", "1").strip().lower() not in ("0", "false", "no")
+
     # RSS-triggered self-restart — see the dataclass fields for why this exists.
     rss_restart_enabled = os.getenv("RSS_RESTART_ENABLED", "true").lower() in ("true", "1", "yes")
     try:
@@ -714,6 +736,10 @@ def load_config() -> BotConfig:
         gc_threshold0=gc_threshold0,
         gc_threshold1=gc_threshold1,
         gc_per_cycle_collect=gc_per_cycle_collect,
+        loop_stall_stacks=loop_stall_stacks,
+        loop_stall_stack_after_s=loop_stall_stack_after_s,
+        loop_stall_stack_max_per_hour=loop_stall_stack_max_per_hour,
+        heap_census_nightly=heap_census_nightly,
         rss_restart_enabled=rss_restart_enabled,
         rss_restart_threshold_mb=rss_restart_threshold_mb,
         rss_restart_min_uptime_minutes=rss_restart_min_uptime_minutes,

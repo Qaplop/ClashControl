@@ -46,18 +46,27 @@ class TestSourceFingerprint:
     def test_deterministic(self) -> None:
         assert QBcore.source_fingerprint() == QBcore.source_fingerprint()
 
-    def test_changes_when_a_shipped_source_changes(self, tmp_path: object) -> None:
-        """The whole point: an edit without a BOT_BUILD bump must still be detectable."""
+    def test_changes_when_a_shipped_source_changes(self, tmp_path: "os.PathLike[str]", monkeypatch: pytest.MonkeyPatch) -> None:
+        """The whole point: an edit without a BOT_BUILD bump must still be detectable.
+
+        Runs against a throw-away tree (QBcore.__file__ redirected to it), never the real source
+        tree: a probe file written into the real clashcontrol/ package was visible to every other
+        test that scans the sources (parallel pytest-xdist workers raced on it).
+        """
+        root = os.path.join(os.fspath(tmp_path), "tree")
+        os.makedirs(os.path.join(root, "clashcontrol"))
+        with open(os.path.join(root, "QBcore.py"), "w", encoding="utf-8") as fh:
+            fh.write("# root module\n")
+        with open(os.path.join(root, "clashcontrol", "mod.py"), "w", encoding="utf-8") as fh:
+            fh.write("# package module\n")
+        monkeypatch.setattr(QBcore, "__file__", os.path.join(root, "QBcore.py"), raising=False)
         before = QBcore.source_fingerprint()
-        probe = os.path.join(os.path.dirname(os.path.abspath(QBcore.__file__)), "clashcontrol", "_fp_probe.py")
-        assert not os.path.exists(probe), "probe file leaked from a previous run"
-        try:
-            with open(probe, "w", encoding="utf-8") as fh:
-                fh.write("# fingerprint probe\n")
-            assert QBcore.source_fingerprint() != before
-        finally:
-            if os.path.exists(probe):
-                os.remove(probe)
+        assert before != "unknown"
+        probe = os.path.join(root, "clashcontrol", "_fp_probe.py")
+        with open(probe, "w", encoding="utf-8") as fh:
+            fh.write("# fingerprint probe\n")
+        assert QBcore.source_fingerprint() != before
+        os.remove(probe)
         assert QBcore.source_fingerprint() == before
 
     def test_never_raises_when_sources_are_unreadable(self, monkeypatch: pytest.MonkeyPatch) -> None:

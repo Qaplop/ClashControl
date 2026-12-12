@@ -27,6 +27,23 @@ from clashcontrol.i18n import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _restore_translation_singleton():
+    """Some tests below point the GLOBAL TranslationManager at a temp dir or fake translations.
+
+    Without this restore, any later test in the same process that renders a real translation
+    got raw key paths back. Invisible when the suite ran serially (these unit tests ran last);
+    it surfaced once tests were spread over parallel workers.
+    """
+    tm = TranslationManager.get_instance()
+    saved = (tm.translations, tm.translations_dir, tm._loaded)
+    tm.translations = dict(tm.translations)
+    try:
+        yield
+    finally:
+        tm.translations, tm.translations_dir, tm._loaded = saved
+
+
 # ---------------------------------------------------------------------------
 # TranslationManager internals
 # ---------------------------------------------------------------------------

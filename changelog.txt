@@ -1,6 +1,21 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-12-12 (2)
+- Changed: faster test loop (tracker #0165). `.un_tests.ps1` now runs the suite on up to 12 pytest-xdist workers:
+  full suite ~195 s serial -> ~50 s (best of 5 stress runs at 12 workers: 47-62 s, all green). New
+  `.un_tests.ps1 -Changed [-Since REF]` runs only the test files that mention the changed modules plus the 20
+  always-on source-scanning guard tests (selector: tests/changed_tests.py, falls back to the full suite when it cannot
+  map a change; typical edit 20-40 of 220 test files). `-Serial` / `-Workers N` to opt out / cap. Parallel runs exposed two
+  latent test-isolation bugs, both fixed: test_i18n_coverage left the GLOBAL TranslationManager pointing at fake data
+  (24 tracker UI tests failed whenever they ran after it in one process - hidden before because unit tests ran last), and
+  test_build_identity wrote a probe file into the real clashcontrol/ source tree (raced with the source-scanning
+  tests; it now probes a temp tree). Added pytest-xdist==3.9.0 to requirements.txt, playbook updated (two-speed
+  convention + keep-tests-parallel-safe rule). Tests: .un_tests.ps1 4127 passed (8 new selector tests).
+  Files: run_tests.ps1, tests/changed_tests.py, tests/unit/test_changed_tests_selector.py,
+  tests/unit/test_i18n_coverage.py, tests/unit/test_build_identity.py, requirements.txt, .github/copilot-instructions.md.
+  No bot code changed, no build bump.
+
 2026-12-12 (1)
 - Changed: wording of /admin "Execute Nightly Maintenance" and its `skip_db_maintenance` option now matches what the
   nightly DB part really does since Builds 214/215 and #0155: WAL checkpoint, VACUUM only when the free list is over the

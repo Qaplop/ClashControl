@@ -490,6 +490,19 @@ All pitfalls: short snippets + details in ../clashcontrol/docs/COPILOT_PITFALLS_
   Pass extra filters as trailing args: `.\run_tests.ps1 -k my_test` or `--lf`.
   The script encodes the canonical deselects; calling it directly keeps the
   command identical every run so VS Code auto-approves without prompting.
+- **Two speeds (tracker #0165).** While *iterating* on a change run `.\run_tests.ps1 -Changed`
+  (only the test files that mention the changed modules, plus the always-on guard tests that scan
+  the whole source tree; uncommitted/untracked files, or `-Changed -Since origin/main` after
+  committing; selector: `tests/changed_tests.py`; anything it cannot map falls back to the full
+  suite). Before a commit of a finished change / any deploy run the FULL suite: `.\run_tests.ps1`
+  (parallel via pytest-xdist, about 1 minute; `-Serial` to debug an order-dependent failure,
+  `-Workers N` to cap workers). Quote the full run's total in the changelog, never a `-Changed` count.
+- **Keep tests parallel-safe** (the suite runs on 12 xdist workers): never write into the real
+  source tree or other shared repo paths (use `tmp_path` and monkeypatch the root), and every test
+  that mutates a process-global (e.g. `TranslationManager.get_instance()`, CACHE, module-level
+  dicts) must restore it (monkeypatch or a restoring fixture). Serial order used to hide leaks like
+  this (the i18n coverage tests left the global translation manager pointing at fake data and broke
+  tracker UI tests whenever a worker ran them afterwards).
 
 ---
 

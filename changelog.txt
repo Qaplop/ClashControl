@@ -10,9 +10,11 @@ Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but
   latent test-isolation bugs, both fixed: test_i18n_coverage left the GLOBAL TranslationManager pointing at fake data
   (24 tracker UI tests failed whenever they ran after it in one process - hidden before because unit tests ran last), and
   test_build_identity wrote a probe file into the real clashcontrol/ source tree (raced with the source-scanning
-  tests; it now probes a temp tree). Added pytest-xdist==3.9.0 to requirements.txt, playbook updated (two-speed
+  tests; it now probes a temp tree). A third, found by the first -Changed run: test_gc_policy_promotion asserted an exact
+  reclaim count that stray garbage from other tests in the same process inflated (46,064 vs 40,000); its fixture now
+  flushes with gc.collect(2) first. Added pytest-xdist==3.9.0 to requirements.txt, playbook updated (two-speed
   convention + keep-tests-parallel-safe rule). Tests: .un_tests.ps1 4127 passed (8 new selector tests).
-  Files: run_tests.ps1, tests/changed_tests.py, tests/unit/test_changed_tests_selector.py,
+  Files: run_tests.ps1, tests/changed_tests.py, tests/unit/test_changed_tests_selector.py, tests/unit/test_gc_policy_promotion.py,
   tests/unit/test_i18n_coverage.py, tests/unit/test_build_identity.py, requirements.txt, .github/copilot-instructions.md.
   No bot code changed, no build bump.
 

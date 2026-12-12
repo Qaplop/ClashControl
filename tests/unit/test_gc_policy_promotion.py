@@ -71,6 +71,10 @@ def _restore_gc_state():
     """Global GC state is process-wide; a leak here breaks unrelated tests."""
     was_enabled = gc.isenabled()
     thresholds = gc.get_threshold()
+    # Flush garbage that earlier tests in this process left behind: the tests below assert EXACT
+    # reclaim counts, which stray cycles from other tests would inflate (46,064 instead of 40,000
+    # when this file ran after other tests in the same worker).
+    gc.collect(2)
     try:
         yield
     finally:

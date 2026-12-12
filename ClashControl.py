@@ -2736,7 +2736,7 @@ async def run_nightly_maintenance_routine(db_mgr: Any, run_migration: bool, skip
             call. Both callers derive it the same way, from
             is_history_migration_due().
         skip_db_maintenance: /admin only (2026-09-26) — skip Steps 1-3 (WAL checkpoint,
-            REINDEX/VACUUM, ANALYZE) and the Step 4 statistics refresh that exists to reflect
+            VACUUM when due, ANALYZE; REINDEX only runs on request) and the Step 4 statistics refresh that exists to reflect
             them, for a quick run of the data steps (0-0.8). The scheduled 03:00 run never
             skips. Steps 1-3 are also what persists the "last DB maintenance" timestamp, so a
             skipped run correctly doesn't count as one.
@@ -2799,7 +2799,7 @@ async def run_nightly_maintenance_routine(db_mgr: Any, run_migration: bool, skip
         except Exception as _gp_exc:
             logging.error(f"[GUILD-PURGE] Failed, continuing with maintenance: {_gp_exc}", exc_info=True)
         if skip_db_maintenance:
-            _result = "[DB-MAINT] Skipped on request (skip_db_maintenance) — no WAL checkpoint, REINDEX/VACUUM or ANALYZE"
+            _result = "[DB-MAINT] Skipped on request (skip_db_maintenance) — no WAL checkpoint, VACUUM or ANALYZE"
             logging.info(_result)
         else:
             # Steps 1-3: WAL checkpoint → REINDEX/VACUUM → ANALYZE (blocks

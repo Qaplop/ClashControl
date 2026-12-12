@@ -1359,7 +1359,7 @@ kept here only for functions not narrated elsewhere.
 │   │   ├── START_UPDATE_CYCLE    — interrupt sleep and start next update cycle immediately
 │   │   │                           (bot admin); queues cycle if one is already running
 │   │   ├── OPTIMIZE_DB           — run nightly maintenance (archive move + CWL
-│   │   │                           retention purge + DB ANALYZE/REINDEX/VACUUM)
+│   │   │                           retention purge + DB checkpoint/VACUUM/ANALYZE)
 │   │   │                           immediately (bot admin). Calls
 │   │   │                           run_nightly_maintenance_routine(), the full wrapper —
 │   │   │                           so unlike scripts/run_db_maintenance_now.py it DOES

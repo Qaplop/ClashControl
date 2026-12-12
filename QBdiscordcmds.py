@@ -1301,7 +1301,7 @@ async def do_maintenance_shutdown() -> None:
 @app_commands.command(name="admin", description=dev_mode+"Administrative diagnostic actions and utilities")
 @app_commands.describe(
     action="Select the administrative action to perform",
-    skip_db_maintenance="(Execute Nightly Maintenance only) True = skip the long REINDEX/VACUUM/ANALYZE part",
+    skip_db_maintenance="(Nightly Maintenance only) True = skip the DB part: WAL checkpoint, VACUUM if needed, ANALYZE",
 )
 @app_commands.choices(action=[
     app_commands.Choice(name="Cleanup Messages - Clean up this discord server (admin)", value="CLEANUP_MESSAGES"),
@@ -1325,7 +1325,7 @@ async def do_maintenance_shutdown() -> None:
     # Name must stay <=100 chars — Discord rejects the whole global command sync otherwise, so
     # the bot cannot start at all (2026-09-01: adding "+ CWL purge " here took it to 102 and
     # broke startup on the next restart). tests/discord/test_command_payload_limits.py guards this.
-    app_commands.Choice(name="Execute Nightly Maintenance - Archive move + CWL purge + DB ANALYZE/REINDEX/VACUUM now (bot admin)", value="OPTIMIZE_DB"),
+    app_commands.Choice(name="Execute Nightly Maintenance - Archive move + CWL purge + DB checkpoint/VACUUM/ANALYZE (bot admin)", value="OPTIMIZE_DB"),
     app_commands.Choice(name="Memory Profile - Dump memory allocation stats to log file (bot admin)", value="MEMORY_PROFILE"),
     app_commands.Choice(name="Permission Audit - Check bot rights for every configured automation (bot admin)", value="PERMISSION_AUDIT"),
     app_commands.Choice(name="Maintenance Start - Suspend updates and close DB for safe data access (bot admin)", value="MAINTENANCE_START"),
@@ -2735,7 +2735,7 @@ async def admin(
         # (interaction already deferred at top of block)
         logging.info(
             f"[DB-OPTIMIZE] Manual nightly maintenance run triggered by {interaction.user} ({interaction.user.id})"
-            + (" — skipping DB maintenance (REINDEX/VACUUM/ANALYZE)" if skip_db_maintenance else "")
+            + (" — skipping DB maintenance (WAL checkpoint/VACUUM/ANALYZE)" if skip_db_maintenance else "")
         )
         _db_mgr = CACHE.db_manager
 

@@ -10346,7 +10346,7 @@ class WarHistoryDB:
         still paid the cold-scan cost. Instead the result is cached for
         ``_GLOBAL_STATS_TTL`` (25h) and the cache is proactively warmed at bot
         startup and refreshed at the end of nightly maintenance (after
-        REINDEX/VACUUM/ANALYZE, so it reads post-maintenance state), so this
+        the DB maintenance part, so it reads post-maintenance state), so this
         slow path should never actually run during normal /status calls.
 
         2026-08-18: the 5 queries above used to run sequentially on one connection

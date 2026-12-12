@@ -7,8 +7,9 @@ Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but
   threshold, ANALYZE without the war tables (~10 s on a normal night); REINDEX runs only on request. The option text said
   "skip the long REINDEX/VACUUM/ANALYZE part" and the choice label "DB ANALYZE/REINDEX/VACUUM". Texts only, no behaviour
   change (choice label 97 chars, option description 93 - both within Discord's 100 limit). Tests: .un_tests.ps1
-  4119 passed, 4 deselected. Files: QBdiscordcmds.py, ClashControl.py (docstring/log text), QBcore.py,
-  clashcontrol/docs/CODE_STRUCTURE.md. Build 216.
+  4119 passed, 4 deselected. Also the /help text of /admin in all 5 languages (en/de/es/la/zh), README.md. Files: QBdiscordcmds.py,
+  ClashControl.py (docstring/log text), QBcore.py, clashcontrol/db_manager.py (comment), clashcontrol/translations/*.json,
+  README.md, clashcontrol/docs/CODE_STRUCTURE.md. Build 216.
 
 2026-12-07 (1)
 - Fixed: nightly maintenance doubled to 30-35 min (6 and 7 Dec; 14-17 min before) because its ANALYZE step

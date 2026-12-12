@@ -735,7 +735,7 @@ cycle immediately. Cleared by periodic_main() after consuming the signal.
 db_maintenance_idle_event: asyncio.Event = asyncio.Event()
 db_maintenance_idle_event.set()  # starts set — no maintenance running
 """
-Cleared while nightly DB maintenance (ANALYZE/REINDEX/VACUUM) is in flight.
+Cleared while nightly DB maintenance (checkpoint/VACUUM/ANALYZE) is in flight.
 Set again as soon as the maintenance task completes (success or error).
 periodic_main() awaits this event after the sleep phase so the next update
 cycle never starts while VACUUM is holding an exclusive DB lock.

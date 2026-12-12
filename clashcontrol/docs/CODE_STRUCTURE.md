@@ -501,7 +501,7 @@ all rebuild/button-handler paths so the reference is never lost.
   · `get_global_db_statistics_sync(force_refresh=False)`: includes `players_tracked_count` (COUNT(*) FROM player_name_index).
     Full scan across multi-GB hot+history war_summary/war_attacks tables — cached 25h (`_GLOBAL_STATS_TTL`, 2026-08-03) since
     `/status` is only called a few times a week; cache is warmed at bot startup and refreshed (`force_refresh=True`) at the
-    end of `run_nightly_maintenance_routine()` in ClashControl.py (after REINDEX/VACUUM/ANALYZE), so `/status` should never pay
+    end of `run_nightly_maintenance_routine()` in ClashControl.py (after the DB maintenance part), so `/status` should never pay
     the cold-scan cost during normal operation. See `ClashControl._warm_global_db_stats_cache()`.
     2026-08-18: the 5 sub-queries run concurrently (one `_sync_conn()` connection each via a small
     local `ThreadPoolExecutor`) instead of sequentially on one connection — cuts wall time from

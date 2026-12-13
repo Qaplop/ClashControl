@@ -178,6 +178,32 @@ def build_war_payload(coc_war_obj: Any, my_clan: Any, enemy_clan: Any) -> Dict[s
         best = simple_attack(best_attack) if best_attack else None  # type: ignore[arg-type]
         return best, defensive_stars  # type: ignore[return-value]
 
+    def previous_best_from_index(m, member_tag, by_defender):  # type: ignore[no-untyped-def]
+        """coc.py's ``ClanWarMember.previous_best_opponent_attack``, read from the defender index.
+
+        The property rescans the whole side's attacks for this member's defenses and, for every
+        defense, re-resolves the best attack through ``war.get_attack()`` (a regex tag
+        correction each time): the largest single Phase-1 CPU cost (tracker #0164). Same result:
+        defenses in coc.py's order (attack order, newest first), key
+        ``attack != best and destruction ** stars``, the first maximum wins, ``None`` without
+        defenses. ``best`` is the API's best attacker's first attack on this member (coc.py's
+        ``get_attack()``), ``None`` if there is none. Pinned against the property by
+        ``tests/unit/test_war_payload_defensive_index.py``.
+        """
+        entries = by_defender.get(member_tag)  # type: ignore[union-attr]
+        if not entries:
+            return None
+        if not hasattr(m, "_best_opponent_attacker"):
+            # Not a coc.py war member (or coc.py renamed its private field): ask the property.
+            try:
+                return getattr(m, "previous_best_opponent_attack", None)  # type: ignore[arg-type]
+            except ValueError:
+                return None
+        best_tag = m._best_opponent_attacker  # type: ignore[union-attr]
+        best = next((a for _stars, a in entries if getattr(a, "attacker_tag", None) == best_tag), None)  # type: ignore[misc]
+        defenses = sorted((a for _stars, a in entries), key=lambda a: a.order, reverse=True)  # type: ignore[misc]
+        return max(defenses, key=lambda a: a != best and a.destruction ** a.stars)  # type: ignore[misc]
+
     def simple_member(m, by_defender):  # type: ignore[no-untyped-def]
         if not m:
             return None
@@ -187,13 +213,7 @@ def build_war_payload(coc_war_obj: Any, my_clan: Any, enemy_clan: Any) -> Dict[s
         # Defensive stats from the opponents' own attack lists, which include late CWL attacks.
         best_opp_attack, total_defensive_stars = defensive_stats(member_tag, by_defender)  # type: ignore[misc]
 
-        # Safely get previous_best_opponent_attack with exception handling
-        previous_best_attack = None
-        try:
-            previous_best_attack = getattr(m, "previous_best_opponent_attack", None)  # type: ignore[arg-type]
-        except ValueError:
-            # Handle case where coc.py throws ValueError: max() iterable argument is empty
-            previous_best_attack = None
+        previous_best_attack = previous_best_from_index(m, member_tag, by_defender)  # type: ignore[misc]
 
         return {  # type: ignore[return-value]
             "tag": member_tag,
@@ -265,12 +285,19 @@ def build_war_payload(coc_war_obj: Any, my_clan: Any, enemy_clan: Any) -> Dict[s
     opponent_members = getattr(opponent_obj, "members", []) if opponent_obj else []
 
     war_state_obj = getattr(coc_war_obj, "state", None)  # type: ignore[arg-type]
+    # coc.py computes `type` from two re-parsed timestamps on every access, and `is_cwl` is
+    # `type == "cwl"`: read it once (tracker #0164).
+    war_type = getattr(coc_war_obj, "type", None)  # type: ignore[arg-type]
+    if isinstance(coc_war_obj, coc.ClanWar):
+        is_cwl = war_type == "cwl"
+    else:
+        is_cwl = getattr(coc_war_obj, "is_cwl", None)  # type: ignore[arg-type]
     payload: Dict[str, Any] = {  # type: ignore[var-annotated]
         "state": str(war_state_obj.name if war_state_obj and hasattr(war_state_obj, "name") else "unknown"),
         "team_size": getattr(coc_war_obj, "team_size", 0),  # type: ignore[arg-type]
         "attacks_per_member": getattr(coc_war_obj, "attacks_per_member", 0),  # type: ignore[arg-type]
-        "type": str(getattr(coc_war_obj, "type", None)) if getattr(coc_war_obj, "type", None) else None,  # type: ignore[arg-type]
-        "is_cwl": getattr(coc_war_obj, "is_cwl", None),  # type: ignore[arg-type]
+        "type": str(war_type) if war_type else None,
+        "is_cwl": is_cwl,
         "war_tag": getattr(coc_war_obj, "war_tag", None),  # type: ignore[arg-type]
         "start_time": str(getattr(coc_war_obj, "start_time", "")),  # type: ignore[arg-type]
         "end_time": str(getattr(coc_war_obj, "end_time", "")),  # type: ignore[arg-type]

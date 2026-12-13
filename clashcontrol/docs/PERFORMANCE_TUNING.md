@@ -265,7 +265,9 @@ then self-disarms. It is read once at startup from the bot's `.env` (`ClashContr
 with `override=True`, so `.env` wins over the shell), so it needs a restart, and the line must be
 removed (or set to 0) before the **next** restart, or that restart profiles again. Output per
 profiled cycle: `data/logs/phase1_profile_<stamp>.{prof,txt}` plus `[PHASE1-PROFILE]` lines in
-the main log. Set it to **at least 2**. The first cycle after a restart and the steady
+the main log. `PROFILE_LEADERBOARDS=<n>` (Build 229) does the same for the leaderboards phase:
+`leaderboards_profile_<stamp>.{prof,txt}`, `[LEADERBOARD-PROFILE]` lines; the two can be set
+together. Set it to **at least 2**. The first cycle after a restart and the steady
 state are not the same workload with a colder cache — they are two unrelated problems, and
 profiling only one leads to the wrong fix.
 
@@ -317,7 +319,7 @@ calls, it is **suppressing this storm** by keeping `_fetch_and_cache()` →
 #0094.
 
 
-### Reading a cProfile of the event-loop thread
+### Reading a cycle cProfile
 
 Four things will mislead you if you don't correct for them:
 
@@ -327,10 +329,13 @@ Four things will mislead you if you don't correct for them:
 2. **Each coroutine resumption counts as a call.** `ncalls` on any `async def` is inflated by
    its await count. Anchor real counts on C-level non-coroutines — `put_nowait`,
    `call_soon_threadsafe` — then cross-check the arithmetic closes.
-3. **It captures the whole loop thread**, not just the code you wrapped. Anything else running
-   on the loop in that window appears too.
-4. **`asyncio.to_thread` work is out of scope entirely** — cProfile instruments the calling
-   thread only. That is the right scope for GIL-bound work, not a gap.
+3. **It captures every thread for the whole window**, not just the code you wrapped: on
+   Python 3.12+ cProfile is built on `sys.monitoring`, which is process-wide, so
+   `asyncio.to_thread` work appears too (verified on 3.14; the PROD profiles contain
+   `save_war_object` and `thread.py(run)`). Idle pool workers waiting for work show up as
+   `_thread.lock.acquire` self time: that is not a loop stall.
+4. **Caller edges across awaits are unreliable**: a resumed coroutine is attributed to
+   whatever ran before it. Use per-function cumulative times, not the caller lists.
 
 ### `epoll.poll` count is the highest-signal number in the file
 
@@ -346,7 +351,14 @@ stars conceded). It now builds one `defender_tag → [(stars, attack), …]` ind
 (`index_attacks_by_defender()`), and each member reads only its own list (`defensive_stats()`),
 in the same scan order, so the payload is identical (pinned by
 `tests/unit/test_war_payload_defensive_index.py`). Offline, unprofiled CPU per war on DEV:
-50v50 2.50 → 0.86 ms, 30v30 1.15 → 0.47 ms, 15v15 0.34 → 0.25 ms. The 2026-09 profile's
+50v50 2.50 → 0.86 ms, 30v30 1.15 → 0.47 ms, 15v15 0.34 → 0.25 ms.
+
+Build 229 removed the remaining O(n²) part: coc.py's `previous_best_opponent_attack` property
+rescans the side's attacks for the member's defenses and re-resolves the best attack (a regex
+tag correction) once per defense; it was ~30% of the profiled Phase 1 on PROD (2026-12-13).
+`previous_best_from_index()` computes the same value from the same index (pinned against the
+property, ties included), and `type` is read once (coc.py re-parses two timestamps per read).
+Offline, with realistic `bestOpponentAttack` data: 50v50 1.34 → 0.50 ms, 30v30 0.76 → 0.34 ms. The 2026-09 profile's
 "`.attacks` rebuilds its list on every access" no longer applies: coc.py 4.0 caches the list
 once it is non-empty, and `prime_war_lazy_properties()` primes it.
 

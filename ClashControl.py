@@ -291,7 +291,7 @@ class WallClockBatchThrottler(BatchThrottler):
 import discord  # Added for Discord exception handling
 from discord.ext import commands  # Added for Bot/commands support
 from datetime import datetime, timezone, timedelta
-from typing import Any, Callable, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 import signal  # added for graceful shutdown
 import time
 import zlib as _zlib_mod  # crc32 → stable per-clan re-check phase offset (tracker #0009)
@@ -1665,11 +1665,11 @@ async def main() -> None:
     # suspects are already ruled out — coc.py parses API responses with orjson, and our own
     # temp-file serialization measures 0.13s/cycle. Where the rest goes is unknown, and this
     # session has repeatedly shown that guessing it wrong is expensive.
-    # cProfile only instruments the calling thread, which here is the event loop — exactly
-    # the GIL-bound work in question. asyncio.to_thread work will NOT appear; that is the
-    # correct scope, not a gap.
+    # On Python 3.12+ cProfile records every thread (it is built on sys.monitoring), so the
+    # asyncio.to_thread work of these cycles appears too, and idle pool workers show up as
+    # `_thread.lock.acquire` self time.
     _p1_prof = None
-    if _phase1_profile_remaining > 0:
+    if _profile_remaining["phase1"] > 0:
         import cProfile
         _p1_prof = cProfile.Profile()
         _p1_prof.enable()
@@ -1679,7 +1679,7 @@ async def main() -> None:
     fetch_results = await asyncio.gather(*fetch_tasks, return_exceptions=True)
     if _p1_prof is not None:
         _p1_prof.disable()
-        _dump_phase1_profile(_p1_prof, len(clans_to_update))
+        _dump_cycle_profile(_p1_prof, "phase1", f"{len(clans_to_update)} clans")
     _p1_w = max(time.monotonic() - _p1_w0, 1e-6)
     _p1_c = time.process_time() - _p1_c0
     logging.info(
@@ -2514,7 +2514,19 @@ async def main() -> None:
 
     QBcore.set_cycle_phase("leaderboards")
     logging.info("Starting Discord leaderboard posts...")
-    await post_leaderboards_to_subscribed_channels()
+    # Optional cProfile pass (PROFILE_LEADERBOARDS=<n>): the second-largest cycle phase in
+    # CPU, not covered by the Phase-1 profile (tracker #0164).
+    _lb_prof = None
+    if _profile_remaining["leaderboards"] > 0:
+        import cProfile
+        _lb_prof = cProfile.Profile()
+        _lb_prof.enable()
+    try:
+        await post_leaderboards_to_subscribed_channels()
+    finally:
+        if _lb_prof is not None:
+            _lb_prof.disable()
+            _dump_cycle_profile(_lb_prof, "leaderboards", "leaderboard posts")
     logging.info("Discord leaderboard posts complete.")
     QBcore.set_cycle_phase("reposts")
     await repost_playerregistration_messages(only_if_not_bottom=True, bump_cooldown_seconds=PLAYERREGISTRATION_BUMP_COOLDOWN_SECONDS)
@@ -2835,36 +2847,65 @@ async def is_history_migration_due() -> bool:
     return await CACHE.db_manager.has_history_migration_work()
 
 
-# ── Phase-1 CPU profiling (opt-in, off unless PROFILE_PHASE1 is set) ─────────────
-# Set PROFILE_PHASE1=<n> in .env to profile the next n Phase-1 passes, then it disarms
-# itself.  Deliberately opt-in and self-limiting: cProfile roughly doubles the cost of the
-# code it instruments, so leaving it on would distort the very number being measured and
-# slow real cycles on a machine that has none to spare.
-try:
-    _phase1_profile_remaining: int = max(0, int(os.getenv("PROFILE_PHASE1", "0") or 0))
-except ValueError:
-    _phase1_profile_remaining = 0
+# ── Cycle CPU profiling (opt-in, off unless PROFILE_PHASE1 / PROFILE_LEADERBOARDS is set) ──
+# PROFILE_PHASE1=<n> / PROFILE_LEADERBOARDS=<n> in .env profile that part of the next n
+# cycles, then disarm.  Deliberately opt-in and self-limiting: cProfile slows the code it
+# instruments (most where call counts are high), so leaving it on would distort the very
+# number being measured and slow real cycles on a machine that has none to spare.
+_PROFILE_KINDS: Dict[str, Tuple[str, str]] = {
+    # kind -> (env variable, log tag); the file prefix is "<kind>_profile_".
+    "phase1": ("PROFILE_PHASE1", "PHASE1-PROFILE"),
+    "leaderboards": ("PROFILE_LEADERBOARDS", "LEADERBOARD-PROFILE"),
+}
 
 
-def _dump_phase1_profile(prof: Any, clan_count: int) -> None:
-    """Write one Phase-1 cProfile pass to data/logs/ and log the top offenders.
+def _read_profile_count(env_name: str) -> int:
+    """Read one profiling switch from the environment.
 
-    Emits both a .prof (for snakeviz / pstats offline) and a .txt top-40 by cumulative and
-    by tottime.  tottime is the column that answers "where does the CPU actually go",
-    since cumulative is dominated by the async plumbing that merely awaits everything else.
+    Args:
+        env_name: The environment variable, e.g. ``PROFILE_PHASE1``.
+
+    Returns:
+        The number of runs to profile; 0 when unset, negative or not an integer.
     """
-    global _phase1_profile_remaining
-    _phase1_profile_remaining -= 1
+    try:
+        return max(0, int(os.getenv(env_name, "0") or 0))
+    except ValueError:
+        return 0
+
+
+_profile_remaining: Dict[str, int] = {
+    _kind: _read_profile_count(_env) for _kind, (_env, _tag) in _PROFILE_KINDS.items()
+}
+
+
+def _dump_cycle_profile(prof: Any, kind: str, detail: str) -> None:
+    """Write one profiled cycle part to data/logs/ and log the top offenders.
+
+    Emits both a .prof (for snakeviz / pstats offline) and a .txt top-40 by tottime and by
+    cumulative time.  tottime is the column that answers "where does the CPU actually go",
+    since cumulative is dominated by the async plumbing that merely awaits everything else.
+    Never raises.
+
+    Args:
+        prof: The disabled ``cProfile.Profile``.
+        kind: A key of ``_PROFILE_KINDS`` (``"phase1"`` or ``"leaderboards"``); its counter in
+            ``_profile_remaining`` is decremented.
+        detail: What was profiled, for the log line and the .txt header (e.g. "754 clans").
+    """
+    _tag = _PROFILE_KINDS[kind][1]
+    _profile_remaining[kind] -= 1
     try:
         import io as _io
         import pstats as _pstats
         _stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        _base = os.path.join(LOGS_DIR, f"phase1_profile_{_stamp}")
+        _base = os.path.join(LOGS_DIR, f"{kind}_profile_{_stamp}")
         prof.dump_stats(_base + ".prof")
         _buf = _io.StringIO()
         _st = _pstats.Stats(prof, stream=_buf)
-        _buf.write(f"Phase-1 cProfile — {clan_count} clans — {_stamp}\n")
-        _buf.write("NOTE: event-loop thread only; asyncio.to_thread work is out of scope.\n")
+        _buf.write(f"{kind} cProfile — {detail} — {_stamp}\n")
+        _buf.write("NOTE: all threads are recorded (Python 3.12+), asyncio.to_thread work included; "
+                   "caller edges across awaits are unreliable.\n")
         _buf.write("\n===== TOP 40 BY tottime (self time — where the CPU actually goes) =====\n")
         _st.sort_stats("tottime").print_stats(40)
         _buf.write("\n===== TOP 40 BY cumtime =====\n")
@@ -2873,21 +2914,20 @@ def _dump_phase1_profile(prof: Any, clan_count: int) -> None:
             _fh.write(_buf.getvalue())
         # Surface the headline directly in the main log so it is visible without SSH.
         _top = _pstats.Stats(prof)
-        _top.sort_stats("tottime")
         _rows = sorted(_top.stats.items(), key=lambda kv: kv[1][2], reverse=True)[:8]  # type: ignore[attr-defined]
         _total = sum(v[2] for v in _top.stats.values())  # type: ignore[attr-defined]
         logging.info(
-            "[PHASE1-PROFILE] Wrote %s.{prof,txt} — %d clans, %.1fs self-time total. "
-            "Top by tottime:", _base, clan_count, _total,
+            "[%s] Wrote %s.{prof,txt} — %s, %.1fs self-time total. Top by tottime:",
+            _tag, _base, detail, _total,
         )
         for (_fn, _ln, _name), _v in _rows:
             logging.info(
-                "[PHASE1-PROFILE]   %6.2fs (%4.1f%%) %s:%s(%s)",
-                _v[2], 100.0 * _v[2] / max(_total, 1e-9), os.path.basename(_fn), _ln, _name,
+                "[%s]   %6.2fs (%4.1f%%) %s:%s(%s)",
+                _tag, _v[2], 100.0 * _v[2] / max(_total, 1e-9), os.path.basename(_fn), _ln, _name,
             )
-        logging.info("[PHASE1-PROFILE] %d profile run(s) remaining", _phase1_profile_remaining)
+        logging.info("[%s] %d profile run(s) remaining", _tag, _profile_remaining[kind])
     except Exception as _px:
-        logging.warning("[PHASE1-PROFILE] Could not write profile: %s", _px)
+        logging.warning("[%s] Could not write profile: %s", _tag, _px)
 
 
 async def event_loop_lag_watchdog(

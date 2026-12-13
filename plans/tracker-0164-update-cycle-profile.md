@@ -98,10 +98,11 @@ Phase-1 CPU per clan: profiled 40.5-42.5 ms; unprofiled 25.6 ms (848 clans) and 
 clans), against the 27.6 ms baseline median. Two unprofiled cycles at a lower load than the
 baseline's ~1,100 clans prove nothing yet; compare at matched load in the next log.
 
-Profiles (two warm runs merged, 56 s busy event-loop time + 6 s idle `epoll`): the event loop
-accounts for all of Phase-1 CPU (profile self time ≈ `[PHASE-1-CPU]` cpu + idle wait), so
-`to_thread` work is not a hidden cost. Caller edges are unreliable (cProfile attributes
-coroutine resumes to whatever ran before), cumulative times per function are usable.
+Profiles (two warm runs merged, 56 s busy + 6 s idle `epoll`): on Python 3.12+ cProfile
+records **every thread** (it is built on `sys.monitoring`; verified on 3.14: a worker thread's
+function appears, and the PROD profiles contain `save_war_object` and `thread.py(run)`), so the
+profiles cover the `to_thread` work too, not only the event loop. Caller edges are unreliable
+(cProfile attributes coroutine resumes to whatever ran before); cumulative times are usable.
 
 | Cum s (2 runs) | Where | Note |
 |---|---|---|
@@ -110,7 +111,7 @@ coroutine resumes to whatever ran before), cumulative times per function are usa
 | 5.6 | coc.py `correct_tag` / `re.sub` (295k calls) | mostly from the line above |
 | 3.2 | `_strptime` (43k calls) | coc.py `Timestamp.time` re-parses on every access; `build_war_payload()` reads `type` twice plus `is_cwl` (each parses 2 timestamps) and `str()`s 3 Timestamps, whose `__repr__` parses twice each |
 | 3.8 | `coc_cache._schedule_role_sync_for_clan` → `clans.members_dict` (30k `Player` objects) | ~947 calls |
-| 1.6 | `_thread.lock.acquire` on the loop thread (self time) | blocking wait in one warm run (1.0 s); the caller can't be attributed from this profile |
+| 1.6 | `_thread.lock.acquire` (self time) | idle thread-pool workers waiting for work (all threads are profiled), not a loop stall |
 
 The profiler inflates high-call-count code most (41.5 vs 25.6 ms/clan), so the 30% is an upper
 bound. Offline (DEV, `bench_pbo.py`, wars with realistic `bestOpponentAttack`): 50v50 payload
@@ -139,4 +140,21 @@ subtract it.
    Small, very low risk.
 4. **Leaderboards (6.7-11 s CPU per cycle)**: the second-largest phase, not covered by the
    Phase-1 profile. Needs its own measurement before any proposal.
-5. Open: the role-sync `members_dict` cost and the blocking lock wait (1.0 s in one cycle).
+5. Open: the role-sync `members_dict` cost.
+
+## 7. Build 229 (approved 2026-12-13: proposals 1, 3, 4; 2 re-measured first)
+
+- Proposal 1 as described in §6, with coc.py's private `_best_opponent_attacker` read directly
+  (falls back to the coc.py property if the attribute is missing), pinned by a reference test
+  against coc.py's property on random wars with ties and double attacks on one base.
+- Proposal 3 as described.
+- Proposal 4: `PROFILE_LEADERBOARDS=<n>` profiles the leaderboards phase of the next n cycles,
+  same mechanism and output as `PROFILE_PHASE1` (`leaderboards_profile_<stamp>.{prof,txt}`,
+  `[LEADERBOARD-PROFILE]` lines). The "event-loop thread only" note of both is corrected.
+- Proposal 2 NOT built: on the DEV copy one sweep cycle costs ~170 ms of page queries (the
+  keyset page query walks all 657k `cwl_league_groups` rows, 95% already ended, to find the
+  5,809 unended groups) plus ~525 ms of per-group completion queries; batching those saves only
+  105 -> 87 ms per 500 groups (~12% of the sweep). Options for the owner instead: (a) a partial
+  index `WHERE cwl_ended = 0` for the page query; (b) event-driven completion checks (check a
+  group when one of its clans gets a CWL `war_ended` row) so the rotating sweep runs only the
+  cheap time test; (c) fewer batches per cycle (delays early marking).

@@ -7,6 +7,20 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-13 (12)  Build 229.
+- Tracker #0164, from the PROD Phase-1 profiles: build_war_payload() computes
+  previousBestOpponentAttack from its defender index instead of coc.py's property (O(n²) per
+  member with a regex tag correction per step, ~30% of the profiled Phase 1); identical result,
+  pinned against the property incl. ties. war.type is read once (coc.py re-parses two timestamps
+  per read). Offline DEV CPU per 50v50 war 1.34 -> 0.50 ms.
+- New PROFILE_LEADERBOARDS=<n> (.env): profiles the leaderboards phase like PROFILE_PHASE1;
+  shared _dump_cycle_profile(). Corrected the "event-loop thread only" note: on Python 3.12+
+  cProfile records every thread.
+- CWL-ended sweep batching (proposal 2) not built: measured only ~12% saving; options in the plan.
+- Files: ClashControl.py, clashcontrol/cache_manager.py, QBcore.py, .env.example,
+  docs/PERFORMANCE_TUNING.md, plans/tracker-0164-update-cycle-profile.md §7, tests
+  test_war_payload_defensive_index.py, test_cycle_profile_switches.py (new). Full suite: 4215 passed.
+
 2026-12-13 (11)  Build 228.
 - Tracker #0164: new per-cycle [CYCLE-PHASES] line (wall/CPU per cycle phase, after
   [CYCLE-SUMMARY]) via QBcore.set_cycle_phase(), which replaces the direct phase assignments;

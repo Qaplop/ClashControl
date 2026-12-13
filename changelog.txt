@@ -7,6 +7,19 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-13 (7)  Build 224.
+- Code comments: the 34 longest comment blocks (20-69 lines each, ~1,070 lines) condensed to their
+  current "why" (comment-only, no behaviour change). Dated incident narratives, superseded reasoning
+  and measurement trails moved verbatim to clashcontrol/docs/history/CODE_COMMENT_HISTORY.md. Fixed
+  on the way: a duplicated 15-line block in web_bridge.py, and _ENSURE_CLANS_CHUNK sitting inside
+  the player_name_fts rowid comment in db_manager.py. Files: ClashControl.py, QBhelperfunctions.py,
+  QBwarsim.py, clashcontrol/{QBdiscocmdshelper_cwl,cache_manager,coc_cache,config,db_manager,
+  ui_cwl_roster,web_bridge}.py.
+- Claude Code permissions: shared, read-only allowlist in the tracked .claude/settings.json (test
+  runner, repo checks, read-only git); .claude/settings.local.json stays untracked and was pruned of
+  one-off and over-broad entries. .gitignore now ignores .claude/* except settings.json.
+- Tests: full suite 4147 passed.
+
 2026-12-13 (6)  Build 223.
 - AGENTS.md rewritten (644 -> ~400 lines), rule numbers unchanged: Cardinal rules are now only the
   safety rules (1, 2, 5, 16, 18, 19); the others are "Coding rules". Rule 15 split into 15a docs /

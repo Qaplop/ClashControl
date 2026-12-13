@@ -143,62 +143,32 @@ class BotConfig:
     # Database settings
     db_path: str = "data/clashcontrol.db"        # SQLite database file path (hot: current + previous calendar month)
     history_db_path: str = "data/clashcontrol_history.db"  # SQLite history database (ATTACHed as schema 'history'; everything older than db_path's window)
-    # Fraction of the hot DB that must be free-list before nightly maintenance runs VACUUM,
-    # with vacuum_min_freelist_pages as an absolute floor for small/fresh DBs.
+    # Fraction of the hot DB that must be free-list before nightly maintenance runs VACUUM, with
+    # vacuum_min_freelist_pages as an absolute floor for small/fresh DBs.
     #
-    # Was a flat `freelist_count > 500` pages (8 MB at a 16 KB page size). That was right while
-    # the hot->history migration deleted a month of rows once a month: the free list sat near
-    # zero the rest of the time, so the trigger only fired when there was genuinely something
-    # to reclaim.
-    #
-    # The 2026-09-01 rolling migration broke that assumption. Deleting ~1.2M rows EVERY night
-    # frees ~1.1 GB of pages every night, so an 8 MB trigger fires unconditionally — turning an
-    # occasional VACUUM into a nightly one. On PROD that is ~7.5 min of EXCLUSIVE lock and hard
-    # Discord block (db_maintenance_mode), plus VACUUM INTO rewriting the whole 24-40 GB file to
-    # a new one, on NAS-attached SSD, every single night.
-    #
-    # And it would be reclaiming nothing: in steady state the migration deletes ~1.2M rows/day
-    # and the update cycle inserts ~1.2M rows/day, and SQLite reuses free-list pages for new
-    # inserts. The free list is CHURN, not waste — the file does not grow. VACUUM earns its cost
-    # only after a genuine one-off shrink (a retention change, or a catch-up run), which a
-    # proportional threshold still catches while daily churn never reaches it.
-    #
-    # 0.15 of a 24 GB file is ~3.6 GB, against ~1.1 GB of nightly churn: roughly 3x headroom.
-    # Set to 0 to force the old always-vacuum behaviour (the floor then decides).
+    # The rolling hot->history migration deletes ~1.2M rows every night while the update cycle
+    # inserts about as many, and SQLite reuses free-list pages for new inserts: the free list is
+    # churn, not waste, and the file doesn't grow. A small absolute trigger would therefore VACUUM
+    # every night (minutes of EXCLUSIVE lock and blocked commands, plus rewriting the whole file). A
+    # proportional threshold still catches a genuine one-off shrink (a retention change, a catch-up
+    # run). 0.15 of a 24 GB file is ~3.6 GB against ~1.1 GB of nightly churn: ~3x headroom. Set to 0
+    # to always vacuum (the floor then decides).
     vacuum_freelist_fraction: float = 0.15
     vacuum_min_freelist_pages: int = 500
-    # Rolling hot-DB retention, in days (2026-09-01 redesign). The nightly migration walks the
-    # cutoff toward `today - history_retention_days`, so roughly one day of aged-out rows moves
-    # per night instead of a whole month landing on the 1st (which on 2026-09-01 meant ~38M rows
-    # and 114 never-completing chunks).
+    # Rolling hot-DB retention, in days. The nightly migration walks the cutoff toward `today -
+    # history_retention_days`, so about one day of aged-out rows moves per night.
     #
-    # The effective cutoff is min(today - N, first day of the previous calendar month) — see
-    # WarHistoryDB._history_cutoff(). The floor matters: the documented contract is "hot always
-    # holds the current + the immediately preceding calendar month", whose oldest retained row
-    # can be 61 days old (day 31 of a 31-day month following a 31-day month, e.g. 2026-08-31,
-    # where 2026-07-01 is 61 days back). A plain rolling window shorter than 61 would migrate
-    # that day out and break the contract; the floor stops it, so any value is contract-safe.
+    # The effective cutoff is min(today - N, first day of the previous calendar month), see
+    # WarHistoryDB._history_cutoff(): hot always holds the current and the preceding calendar month
+    # (up to 61 days back), whatever N is.
     #
-    # WHY 75 AND NOT SOMETHING SMALLER — this value is load-bearing, do not "optimise" it for
-    # disk without re-running the analysis (clashcontrol/docs/DATABASE_ARCHITECTURE.md, 2026-09-01 (c)):
-    #
-    #   * CWL runs days 1-10 of each month and produces ~2x the normal daily war volume
-    #     (2026-08-03..08 held 2.0-2.3M rows/day against a ~1.2M baseline). Data dated day D
-    #     migrates N days later, so N decides WHICH days of the month carry the heavy migration.
-    #   * At N=60 every single CWL-data migration day lands inside a CWL window — the two
-    #     heaviest jobs the bot has, stacked on the same nights. Measured: 227 of 235 over two
-    #     years.
-    #   * Going SHORTER makes it far worse, not better. Below 61 the calendar floor starts
-    #     binding: at N=50 the cutoff freezes for ~1/3 of all days and then jumps up to 12 days
-    #     at once — and those jumps land on the 1st of the month, i.e. a ~24M-row night during
-    #     CWL. That is exactly the cliff this whole redesign removed.
-    #   * N in 71..78 is the only band that is BOTH smooth (floor never binds, cutoff advances
-    #     1 day/night, 0 frozen days) AND has zero CWL-data migration days inside a CWL window.
-    #     74/75 sit at its centre with 4 days of margin on each side. CWL data from month M then
-    #     migrates around days 15-24 of month M+2, in the quiet stretch between seasons.
-    #
-    # Cost of the extra 15 days over N=60: hot settles at ~92M rows / ~40 GB instead of ~74M /
-    # ~34 GB.
+    # 75 is load-bearing; don't lower it for disk without re-running the analysis in
+    # DATABASE_ARCHITECTURE.md. CWL (days 1-10) produces ~2x the normal daily volume, and data dated
+    # D migrates N days later. N in 71..78 is the only band where the cutoff advances smoothly (the
+    # calendar floor never binds) AND no CWL-data migration night falls inside a CWL window; 74/75
+    # is its centre. At N=60 almost every CWL-data migration night lands inside CWL; below 61 the
+    # floor binds and the cutoff jumps up to 12 days at once on the 1st of the month. Cost over
+    # N=60: hot ~92M rows / ~40 GB instead of ~74M / ~34 GB.
     history_retention_days: int = 75
     # Per-night row budget for the migration walk. Sized so a full CWL day (~2.2M rows on PROD;
     # CWL weeks run ~2x the ~1.2M/day baseline) completes in one night with headroom rather than
@@ -217,88 +187,51 @@ class BotConfig:
     # cycles wait for the whole nightly run, so this delays them, not Discord commands.
     history_migration_time_budget_minutes: float = 60.0
 
-    # --- SQLite memory budget (tracker #0106, 2026-09-07) -----------------------------------
-    # THE GOVERNING CONSTRAINT: the NAS's swap file lives on the HDD root volume, not on the
-    # eSATA SSD that holds the DB. So a swapped-out page costs ~10 ms to fault back in, while a
-    # dropped DB page costs ~100 us to re-read from the SSD — a ~100x difference. The strategy
-    # below is therefore built around one rule: NEVER let the box need to swap. Everything else
-    # (a slower query, a colder cache) is cheap by comparison.
+    # --- SQLite memory budget (tracker #0106) -----------------------------------------------
+    # Governing constraint: the server-machine's swap lives on its HDD, not on the SSD that holds
+    # the DB, so a swapped-out page costs ~10 ms to fault back while a dropped DB page costs ~100 us
+    # to re-read: never let the box need to swap.
     #
-    # That rule sorts the two knobs into "safe" and "dangerous", and the sort is NOT intuitive:
+    # That makes the two knobs non-intuitive:
+    # - cache_size is anonymous memory SQLite malloc()s; under pressure it can only go to swap.
+    #   Dangerous: keep it modest.
+    # - mmap_size maps clean, file-backed pages the kernel simply drops and re-reads; they never
+    #   swap, and a page exists once in RAM instead of twice (SQLite cache + OS page cache). Safe:
+    #   keep it generous, but bounded to roughly the hot working set. A large, actively referenced
+    #   mapping makes file pages look hot and, at the default vm.swappiness, pushes reclaim toward
+    #   swapping the Python heap instead. Lowering vm.swappiness on the server-machine is what would
+    #   allow higher ceilings.
     #
-    #   cache_size  -> SQLite malloc()s it. ANONYMOUS memory. Under pressure the kernel's only
-    #                  way to reclaim it is to write it to swap == the HDD. This is the
-    #                  dangerous one, and it is the one that was set generously (64 MB x 9
-    #                  connections) before today.
-    #   mmap_size   -> clean, FILE-backed pages. The kernel reclaims them by simply dropping
-    #                  them; they are re-read from the SSD on next use and can NEVER go to swap.
-    #                  This is the safe one. It also avoids double-caching: a page read through
-    #                  the mapping exists once in RAM, whereas a read() copies it into SQLite's
-    #                  private cache on top of the OS page cache — two copies of every page.
+    # Sizing per schema:
+    # - main (24.5 GB, 16 KB pages) carries all per-cycle writes (war_attacks: 57M rows, 7 indexes).
+    #   The interior B-tree nodes those inserts walk (~40-50 MB) are served from the mapping, so
+    #   cache_size only has to hold a batch's dirty pages.
+    # - history (35.3 GB, 4 KB pages) is outside the per-cycle write path (nightly migration plus
+    #   user-command reads), so it gets the smaller share of both budgets.
     #
-    # So the budget goes: generous mmap (safe, reclaimable, single-copy), modest cache_size
-    # (dangerous, swappable), rather than the other way round.
-    #
-    # WHY THE PREVIOUS 8 GB VALUE STILL HAD TO GO, despite mmap being the safe knob: with an
-    # 8 GB ceiling per schema against 24.5 GB + 35.3 GB of DB, SQLite will map arbitrarily much
-    # of the file. A large, actively-referenced mapped working set makes those file pages look
-    # hot to the kernel, which — at the NAS OS's default vm.swappiness — biases reclaim toward swapping
-    # ANONYMOUS memory (the Python heap) instead. Bounding mmap to roughly the hot working set
-    # keeps the benefit without giving reclaim that excuse. If vm.swappiness is ever lowered to
-    # ~1-10 on the NAS, these ceilings can safely go up again; the low-swappiness setting is what
-    # actually removes the hazard, and it is a NAS-side change, not a code one.
-    #
-    # SIZING, per schema, because the two have completely different jobs:
-    #   main    24.5 GB, 16 KB pages. ALL per-cycle write traffic. war_attacks alone is 57M rows
-    #           with 7 indexes, so a 50-war batch does ~45k row inserts x 7 index descents. The
-    #           interior (non-leaf) B-tree nodes those descents walk are ~40-50 MB (estimated
-    #           from sqlite_stat1) -- served from the MAPPING, which is why cache_size does not
-    #           have to cover them. cache_size only needs to hold a batch's dirty pages.
-    #   history 35.3 GB, 4 KB pages. Not in the per-cycle write path at all: nightly migration
-    #           plus user-command UNION ALL reads. Bigger file, colder access -- it gets the
-    #           smaller share of both budgets.
-    #
-    # Total anonymous cost is what matters for the swap rule: (32 + 8) MB x 9 connections
-    # = ~360 MB, versus ~600 MB before. Mapped pages are shared across all 9 connections (they
-    # map the same files, so the physical pages are the same), so mmap does NOT multiply by
-    # connection count -- only the address space does, which is free.
+    # Anonymous total: (32 + 8) MB x 9 connections = ~360 MB. Mapped pages are shared by all
+    # connections, so mmap does not multiply by connection count.
     db_mmap_size_mb: int = 1024              # main: hot index upper levels + recent writes
     db_history_mmap_size_mb: int = 256       # history: cold, user-query only
     db_cache_size_mb: int = 32               # main: dirty-page capacity for a bulk batch
     db_history_cache_size_mb: int = 8        # history
     db_pool_size: int = 8                    # each connection pays cache_size in ANON memory
 
-    # --- GC policy (tracker #0106, 2026-09-08) ---------------------------------------------
-    # ROOT CAUSE of the ~1 GB/hour heap climb, found 2026-09-08 and confirmed by direct
-    # experiment on 3.14.7 (the version PROD runs): the 2026-09-04 policy of
-    # `gc.disable()` + a per-cycle `gc.collect(1)` was not merely failing to reclaim
-    # generation-2 garbage — it was MANUFACTURING it.
+    # --- GC policy (tracker #0106) ---------------------------------------------------------- Keep
+    # automatic collection ENABLED and make it cheap, the established pattern for latency-sensitive
+    # Python (sources in PERFORMANCE_TUNING.md):
+    #   1. gc.freeze() after startup keeps the big static caches out of every scan.
+    #   2. A gen-0 threshold well above the default attacks promotion at the source: objects are
+    #      only promoted by surviving a collection, so collecting gen-0 less often lets most die by
+    #      refcounting first.
+    #   3. The nightly full sweep stays as a backstop and the RSS restart as a safety net.
     #
-    # In CPython, surviving objects are PROMOTED to the next generation by every collection.
-    # `gc.collect(1)` fires at cycle end, when that cycle's war population is still live, so
-    # every survivor is promoted straight into generation 2. With automatic collection off,
-    # gen-2 was then drained only by the 03:00 UTC nightly sweep. Measured experiment: after
-    # surviving even ONE gc.collect(1), a cyclic object is unreachable to all further
-    # gc.collect(1) calls (they free 0 and return in 0.0ms) and only gc.collect(2) frees it.
+    # Disabling the collector and running gc.collect(1) per cycle instead caused a ~1 GB/hour heap
+    # climb: each collect promoted that cycle's still-live war population into gen-2, where only the
+    # nightly sweep reached it.
     #
-    # The arithmetic matches PROD exactly: ~480 cycles/day x ~20k survivors promoted per
-    # collect = ~9.6M objects/day, against the 10.1-11.5M the nightly sweep actually
-    # reclaimed. The nightly reclaim count jumped 211,262 -> 11,457,899 at the first sweep
-    # after that policy shipped.
-    #
-    # THE FIX is the established pattern for latency-sensitive Python (see
-    # clashcontrol/docs/PERFORMANCE_TUNING.md for sources): keep automatic collection ENABLED and
-    # make it cheap, rather than turning it off and hand-rolling a schedule.
-    #   1. gc.freeze() after startup — already done, keeps the big static caches out of every
-    #      scan. This is why PROD's live-set walk is only ~0.9-4.2s despite a large heap.
-    #   2. Raise threshold0 well above the default — this attacks PROMOTION at the source.
-    #      Objects are promoted only by surviving a collection, so collecting far less often
-    #      in gen-0 means the vast majority die by refcounting before any collection sees them.
-    #   3. Leave the nightly full sweep as a backstop and the RSS-restart as a safety net.
-    #
-    # CPython's own gen-0 default is 2000 (raised from 700 in 3.12). 50,000 is the value the
-    # widely-cited Close.com writeup landed on; it is a starting point to be tuned against
-    # PROD's [GC-AUTO]/[LOOP-LAG] lines, not a proven optimum for this workload.
+    # CPython's gen-0 default is 2000 (since 3.12). 50,000 is a starting point from the widely cited
+    # Close.com write-up, to be tuned against PROD's [GC-AUTO]/[LOOP-LAG] lines.
     gc_automatic: bool = True          # was disabled 2026-09-04; that is what caused the climb
     gc_threshold0: int = 50_000        # 0 = leave CPython's default (2000 on 3.12+) alone
     # threshold1 gates BOTH gen-1 and gen-2 frequency: CPython increments count[2] once per

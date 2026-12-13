@@ -110,34 +110,21 @@ CLAN_TAG_REFERENCING_TABLES: Tuple[Tuple[str, str, str, str], ...] = (
 )
 
 
-# player_name_fts's rowid scheme version marker (bot_metadata key) — bump the value string
-# whenever the rowid-derivation scheme below changes, forcing _backfill_player_name_search_if_needed
-# to rebuild the table once on the next startup instead of trusting stale rowids.
-#
-# player_name_fts.player_tag is UNINDEXED — FTS5 gives no index of any kind to a non-MATCH
-# column, so a plain equality lookup/delete on it (``WHERE player_tag = ?``) has no viable query
-# plan and falls back to a full table scan. That was invisible in tests (tiny tables) but became
-# catastrophic in PROD the moment player_name_fts held its real ~6.6M rows: every incremental
-# war-write flush hit this once per changed player, turning a routine update cycle into hundreds
-# of full-table scans back to back and effectively hanging PHASE-3's batched flush (2026-08-17
-# PROD incident — the cycle stalled silently right after "[PHASE-3B] Completed").
-#
-# Fix: give player_name_fts an explicit rowid — the one column FTS5 genuinely indexes — mirrored
-# from player_name_search's own SQLite-assigned rowid (looked up via `SELECT ... rowid FROM
-# player_name_search`, never computed). `ON CONFLICT(player_tag) DO UPDATE` is a real UPDATE, not
-# a delete+reinsert, so a given player_tag's player_name_search rowid is stable across repeated
-# upserts — safe to reuse as player_name_fts's rowid indefinitely.
-#
-# An earlier version of this fix (v1, "tag_hash_v1") derived the rowid from a per-tag blake2b
-# hash instead, specifically to avoid this lookup. That measured 355s of pure Python CPU time for
-# the one-time ~6.6M-row backfill (6.6M hashlib calls, each with its own encode()/digest()/
-# int.from_bytes() overhead) — asyncio.to_thread() kept it from freezing the event loop, but it
-# was still far slower than necessary. The lookup approach replaces those 6.6M hash calls with a
-# single bulk `SELECT player_tag, rowid FROM player_name_search` (done entirely in SQLite/C).
-# Max tags per IN() list in _ensure_clans_exist(). Kept well under SQLITE_MAX_VARIABLE_NUMBER,
-# which is only 999 on older SQLite builds (the server-machine's system SQLite among them).
+# Max tags per IN() list in _ensure_clans_exist(). Kept well under SQLITE_MAX_VARIABLE_NUMBER, which
+# is only 999 on older SQLite builds (the server-machine's system SQLite among them).
 _ENSURE_CLANS_CHUNK = 400
 
+# player_name_fts's rowid scheme version marker (bot_metadata key): bump the value string whenever
+# the rowid derivation below changes, so _backfill_player_name_search_if_needed rebuilds the table
+# once on the next startup instead of trusting stale rowids.
+#
+# player_name_fts.player_tag is UNINDEXED, and FTS5 gives a non-MATCH column no index at all: a
+# `WHERE player_tag = ?` lookup is a full scan of millions of rows (it once stalled every war-write
+# flush). So player_name_fts uses an explicit rowid, the one column FTS5 does index, copied from
+# player_name_search's own SQLite-assigned rowid (looked up, never computed).
+# `ON CONFLICT(player_tag) DO UPDATE` is a real UPDATE, so that rowid is stable across upserts. A
+# hash-derived rowid ("tag_hash_v1") avoided the lookup but cost minutes of Python CPU in the
+# backfill; one bulk `SELECT player_tag, rowid FROM player_name_search` does it in SQLite.
 PLAYER_NAME_FTS_ROWID_SCHEME_KEY = "player_name_fts_rowid_scheme"
 PLAYER_NAME_FTS_ROWID_SCHEME_VALUE = "player_name_search_rowid_v2"
 # Written to PLAYER_NAME_FTS_ROWID_SCHEME_KEY while this Python's SQLite has no usable FTS5: the
@@ -1901,29 +1888,21 @@ class WarHistoryDB:
             "CREATE INDEX IF NOT EXISTS idx_wa_player_tag_date ON war_attacks(player_tag, date)",
         )
 
-        # idx_wa_date — date ONLY, and deliberately on `main` only (2026-09-01 redesign).
+        # idx_wa_date: date only, and on `main` only. The nightly hot->history migration selects by
+        # date window (`WHERE date >= ? AND date < ?`); without this index that is a full SCAN of
+        # war_attacks (verified with EXPLAIN QUERY PLAN), and idx_wa_clan_date can't serve it
+        # because clan_tag leads. Backfill inserts old-date rows at high ids, so an id-ordered scan
+        # reaches them last.
         #
-        # Why it exists: the nightly hot->history migration selects by date window
-        # (`WHERE date >= ? AND date < ?`). Without this index that plan is a full
-        # `SCAN war_attacks` — verified via EXPLAIN QUERY PLAN — over a table that now holds
-        # ~52M rows and will settle around ~75M under 60-day retention. idx_wa_clan_date
-        # (clan_tag, date) cannot serve a date-only range because clan_tag is the leading
-        # column. It was survivable while the migration walked whole months from the low end
-        # of the id range; it is not survivable for a thin nightly date slice, because
-        # backfill inserts old-date rows at HIGH ids, so an id-ordered scan reaches them last.
+        # Not on `history`: the migration only INSERTs there and nothing filters history by date
+        # alone; building it would take 15-40 min for nothing and overrun initialize_database()'s
+        # 1800s watchdog. The index asymmetry is safe: Cardinal Rule 1 is about column parity, and
+        # an index difference can't corrupt data. _WAR_ATTACKS_SECONDARY_INDEX_DDL deliberately does
+        # not list it.
         #
-        # Why NOT on `history`: the migration only ever INSERTs into history and never selects
-        # from it by date; there are no history date-only filters anywhere in the codebase.
-        # Building it there would cost 15-40 min for ~103M rows, buy nothing, and — combined
-        # with this build — overrun initialize_database()'s 1800s watchdog and fail startup.
-        # The resulting main/history index-set asymmetry is safe: Cardinal Rule 1 is about
-        # COLUMN parity (positional SELECT * corruption across schemas); an index difference
-        # cannot corrupt data. See also _WAR_ATTACKS_SECONDARY_INDEX_DDL, which deliberately
-        # does NOT list this index.
-        #
-        # First build is ~5-15 min on ~52M rows; same safety argument as
-        # idx_wa_player_tag_date above (initialize_database() runs before any concurrent
-        # writer exists). Every restart after the first is a cheap IF-NOT-EXISTS check.
+        # The first build takes minutes on tens of millions of rows; safe for the same reason as
+        # idx_wa_player_tag_date above (no concurrent writer exists yet). Later restarts are a cheap
+        # IF-NOT-EXISTS check.
         await self._create_index_if_missing(
             "", "idx_wa_date", "war_attacks",
             "CREATE INDEX IF NOT EXISTS idx_wa_date ON war_attacks(date)",
@@ -2024,29 +2003,18 @@ class WarHistoryDB:
             )
         """)
 
-        # ── player_name_search / player_name_fts: SQLite-backed name search (2026-08-17,
-        # CWL_PROD_PERFORMANCE_FIX_PLAN.md P2 Step 11) — replaces the in-memory
-        # CACHE.player_name_index O(n) Python-side scan (millions of entries on PROD) with
-        # SQLite-backed lookups, kept incrementally in sync by the same writers that maintain
-        # player_name_index (_upsert_player_name_index_in_conn / update_player_name_index_sync).
-        # Two tables, two different jobs:
-        #   - player_name_search: a plain table (PK on player_tag) for the guest search's `#`
-        #     tag-PREFIX mode — a `player_tag >= ? AND player_tag < ?` range is index-backed on a PK's own B-tree,
-        #     no FTS needed for a prefix match. name_lower is carried for consistency/future use
-        #     but deliberately has no separate index: substring matching (what an index on
-        #     name_lower could NOT accelerate anyway — LIKE '%needle%' can't use a b-tree index)
-        #     is FTS5's job below, so a name_lower index here would just be write-cost with no
-        #     matching read ever using it.
-        #   - player_name_fts: FTS5 with the trigram tokenizer for actual name-SUBSTRING search
-        #     (search_player_names, /whois) — feasibility-gate-confirmed available on both DEV
-        #     (SQLite 3.50.4) and PROD (SQLite 3.45.2) via a live runtime probe over SSH, see this
-        #     step's own status note in the plan doc. `player_tag UNINDEXED` (NOT the plan's own
-        #     draft `UNPREFIXED`, which doesn't exist as an FTS5 column option — verified
-        #     2026-08-17, `CREATE VIRTUAL TABLE ... fts5(player_tag UNPREFIXED, ...)` raises
-        #     "unrecognized column option") excludes player_tag from the full-text index (we only
-        #     ever search by name, never by tag substring) while still storing/returning it.
-        #     Trigram tokenization requires >=3 characters to match anything at all (verified
-        #     empirically) — search_player_names()'s own minimum-length guard accounts for this.
+        # ── player_name_search / player_name_fts: SQLite-backed player name search, kept in sync by the
+        # writers of player_name_index (_upsert_player_name_index_in_conn /
+        # update_player_name_index_sync). Two tables, two jobs:
+        #   - player_name_search: plain table, PK on player_tag, for the guest search's `#`
+        #     tag-PREFIX mode (`player_tag >= ? AND player_tag < ?` uses the PK's B-tree).
+        #     name_lower deliberately has no index: substring matching (LIKE '%needle%') can't use
+        #     one, and that is FTS5's job.
+        #   - player_name_fts: FTS5 with the trigram tokenizer for name-SUBSTRING search
+        #     (search_player_names, /whois). `player_tag UNINDEXED` (there is no UNPREFIXED option)
+        #     keeps the tag stored but out of the full-text index. Trigrams need >=3 characters to
+        #     match anything; search_player_names() enforces that minimum. FTS5 availability is
+        #     probed at startup (Pitfall 79).
         logging.info("[DB-SCHEMA] Verifying player_name_search / player_name_fts tables...")
         await self._conn.execute("""
             CREATE TABLE IF NOT EXISTS player_name_search (
@@ -2898,29 +2866,20 @@ class WarHistoryDB:
             "CREATE INDEX IF NOT EXISTS idx_cwl_shared_clan_guilds_shared_clan ON cwl_shared_clan_guilds(shared_clan_id)"
         )
 
-        # The shared roster itself — mirrors cwl_signups' shape but keyed by shared_clan_id, not
-        # event_id, so it's visible identically from every attached guild's board.
+        # The shared roster itself: mirrors cwl_signups' shape but keyed by shared_clan_id, not
+        # event_id, so every attached guild's board sees the same rows.
         #
-        # `status` and `assigned` are DELIBERATELY separate columns, never conflated (2026-08-16,
-        # live-testing feedback, project owner's spec, verbatim: "Confirmation status and
-        # assignment status should be treated completely separate. the one has a totally
-        # different meaning logically than the other! ... The symbols in the player tile should
-        # exclusively reflect confirmation status. The assignment status is obvious to the user
-        # from the column the player tile appears in."):
-        #   - `status` (pending/confirmed/declined — 'withdrawn' is legacy-only, no longer written
-        #     anywhere) is PURELY the player's own genuine response — set ONLY by
-        #     set_cwl_shared_clan_player_status_sync (db_manager.py), which
-        #     never touches `assigned`. Nothing an assignment/placement decision does may ever
-        #     alter it, for the same reason auto-assigning a player into a clan on the "Manage
-        #     Enrollment" board never flips their `cwl_signups.status` to 'confirmed' either.
-        #   - `assigned` (0/1) is PURELY "is this player currently placed in THIS clan's column" —
-        #     set ONLY by set_cwl_shared_clan_player_assignment_sync, which never touches `status`.
-        #     Drag-and-drop and the auto-assign seed both write only this column.
-        # The original design ("one clan per shared_clan_id, so status='confirmed' IS the
-        # assignment — no separate assignments table needed") conflated the two into one column,
-        # which is exactly what caused every auto-assigned player in a freshly-added shared clan
-        # to show the ✓ Confirmed badge despite nobody having actually responded — a machine
-        # guess and a real human confirmation are not the same fact and must never share storage.
+        # `status` and `assigned` are deliberately separate columns (owner's spec: confirmation and
+        # assignment are different facts; tile symbols show confirmation only, the column shows
+        # assignment):
+        #   - `status` (pending/confirmed/declined; 'withdrawn' is legacy, no longer written) is
+        #     only the player's own response, written only by
+        #     set_cwl_shared_clan_player_status_sync. No placement decision may change it, just as
+        #     auto-assigning never flips cwl_signups.status to 'confirmed'.
+        #   - `assigned` (0/1) is only "placed in THIS clan's column", written only by
+        #     set_cwl_shared_clan_player_assignment_sync (drag-and-drop and the auto-assign seed).
+        #     Storing both in one column showed every auto-assigned player as Confirmed although
+        #     nobody had responded.
         await self._conn.execute("""
             CREATE TABLE IF NOT EXISTS cwl_shared_clan_players (
                 id                INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3011,35 +2970,23 @@ class WarHistoryDB:
             "ON cwl_locked_clan_members(cwl_season, clan_tag)"
         )
 
-        # Global, cross-guild CWL player status (2026-08-18, CWL_ENROLLMENT_PLAYER_POOL_REDESIGN_
-        # PLAN.md, rule h, project owner's spec: "a normalized data model") — one row per
-        # real-world player per CWL season, independent of which guild(s)/clan(s) currently pool
-        # them. `cwl_signups.status` and `cwl_shared_clan_players.status` remain per-event/
-        # per-shared-clan READ-optimized mirrors (unchanged read paths); this table is the single
-        # source of truth for two independent facts, following the exact same "never conflate"
-        # discipline as cwl_shared_clan_players' own status/assigned split above:
-        #   - `dm_sent` — has ANY guild already sent this player the enrollment DM this season?
-        #     Must survive a guest player being removed from one guild's pool then re-added later
-        #     (rule g/h), so it is NOT derived from cwl_signups row existence — written ONLY by
-        #     mark_cwl_player_dm_sent_sync, which never touches `status`.
-        #   - `status`/`responded_at` — the player's own genuine confirm/decline response, fanned
-        #     out to every guild's local mirror the moment it changes (propagate_cwl_player_
-        #     response(), QBdiscocmdshelper_cwl.py) — written ONLY by
-        #     set_cwl_player_response_status_sync, which never touches `dm_sent`.
-        # `dm_sent_via_*`/`responded_via_*` are audit-only, deliberately NOT foreign keys (same
-        # rationale as cwl_signups.origin_shared_clan_id) — the event/guild that first sent the DM
-        # or recorded the response may later be deleted (Delete Season) without this global record
-        # needing to be touched or cascaded, EXCEPT when the row is entirely attributable to that
-        # one event (its DM was sent via this event, and it was never responded to via any OTHER
-        # still-existing event) — delete_cwl_event_sync() explicitly clears exactly that subset
-        # (2026-08-19 fix, live bug report: deleting a season and starting a new one for the same
-        # season string left dm_sent=1 standing for every pooled player, so the new event's Start
-        # Enrollment silently DMed nobody). A row whose response came via a DIFFERENT, still-live
-        # event (cross-guild shared clan) is untouched — that dedup must still survive.
-        # `dm_sent_via_message_id`/`dm_sent_via_channel_id` (2026-08-19) — the actual DM message
-        # this was sent as, so a deleted event's now-orphaned DMs (dead Confirm/Opt Out buttons)
-        # can be retracted; see delete_cwl_event_sync()'s caller (CwlDeleteSeasonConfirmView.
-        # _on_confirm, ui_cwl_roster.py) for the cleanup itself.
+        # Global, cross-guild CWL player status (rule h,
+        # CWL_ENROLLMENT_PLAYER_POOL_REDESIGN_PLAN.md): one row per player per CWL season,
+        # independent of which guilds/clans pool them. cwl_signups.status and
+        # cwl_shared_clan_players.status stay per-event/per-shared-clan read mirrors; this table is
+        # the source of truth for two independent facts:
+        #   - `dm_sent`: has ANY guild sent this player the enrollment DM this season? It must
+        #     survive the player being removed from a pool and re-added (rules g/h), so it is not
+        #     derived from cwl_signups rows. Written only by mark_cwl_player_dm_sent_sync.
+        #   - `status`/`responded_at`: the player's own response, fanned out to every guild's mirror
+        #     (propagate_cwl_player_response(), QBdiscocmdshelper_cwl.py). Written only by
+        #     set_cwl_player_response_status_sync. `dm_sent_via_*`/`responded_via_*` are audit-only,
+        #     deliberately not foreign keys: the event may be deleted without cascading here.
+        #     Exception: delete_cwl_event_sync() clears rows entirely attributable to the deleted
+        #     event (DM sent via it, no response via another live event), otherwise a new event for
+        #     the same season would DM nobody. `dm_sent_via_message_id`/`_channel_id` identify the
+        #     DM so a deleted event's dead buttons can be retracted
+        #     (CwlDeleteSeasonConfirmView._on_confirm, ui_cwl_roster.py).
         await self._conn.execute("""
             CREATE TABLE IF NOT EXISTS cwl_player_season_status (
                 id                     INTEGER PRIMARY KEY AUTOINCREMENT,

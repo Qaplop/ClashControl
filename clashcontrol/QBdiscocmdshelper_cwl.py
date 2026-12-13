@@ -2383,31 +2383,14 @@ def _cleanup_local_pool_for_plain_clan_deactivation_sync(
         ):
             continue  # a genuine, deliberate drag-and-drop placement — preserved as-is UNLESS it
                       # points AT clan_tag itself AND (clan_tag was never actually shared with
-                      # anyone, OR this player is themselves a genuine CURRENT/direct member of
-                      # clan_tag). "Assigned to other Guild" exists for exactly one purpose
-                      # (2026-08-19, project owner's spec, verbatim: "the assigned to other guild
-                      # case serves a different purpose namely that a player that is rightfully
-                      # member of the current player pool (e.g. because he is a member of this
-                      # guild) but is assigned to another guilds roster, those are the player that
-                      # should appear in the assigned to other guild category") — a player who
-                      # genuinely belongs in THIS guild's pool (current_clan_by_tag.get(tag) !=
-                      # clan_tag, e.g. one of this guild's own family-clan members) but was
-                      # deliberately drag-assigned INTO a clan another guild manages. A player
-                      # whose own LIVE current clan actually IS clan_tag is the opposite: a real
-                      # member of the (now-removed) foreign clan itself, who was only ever in this
-                      # guild's pool because that clan was temporarily guest-invited — dragging
-                      # them into their OWN clan's column doesn't make them "ours assigned to
-                      # theirs," so nothing here is worth preserving once that guest invitation
-                      # ends, shared or not (live bug report, project owner: he drag-assigned a
-                      # real member of a guest clan — first the never-shared Hohenloher Land/Akaza
-                      # case, then the SAME symptom again for a genuinely shared clan/StayCalm's
-                      # own member "STY - Basement" — into that clan's own column, then removed
-                      # the clan; the player stayed behind either as an unexplained "Assigned to
-                      # other Guild" entry or lingering in Remove Guest Players instead of being
-                      # purged like every other real member of the removed clan). Unconditionally
-                      # true for a placement pointing at any OTHER clan regardless of clan_tag's
-                      # own shared status or the player's own current clan (the classic
-                      # cross-assignment/"foreign-guest conversion" case — see
+                      # anyone, OR this player is a genuine CURRENT member of clan_tag). "Assigned
+                      # to other Guild" exists only for a player who belongs in THIS guild's pool
+                      # (current clan != clan_tag, e.g. a family member) but was deliberately
+                      # drag-assigned into a clan another guild manages. A real member of the
+                      # removed clan itself was only in our pool through the guest invitation, so
+                      # their placement in their own clan's column is not worth preserving once that
+                      # invitation ends, shared or not. A placement pointing at any OTHER clan is
+                      # always preserved (the cross-assignment case, see
                       # test_remove_guest_clan_preserves_a_member_drag_assigned_into_a_family_clan,
                       # tests/unit/test_cwl_clan_ownership.py).
         if current_clan_by_tag.get(tag) in protective_clan_tags:
@@ -2530,72 +2513,31 @@ def _detach_guild_from_shared_clan_on_deactivation_sync(
                 event_id, tag, member["player_name"], member["discord_id"], shared["id"]
             )
 
-    # Orphaned-assignment preservation (2026-08-16, live-testing feedback, project owner's spec):
-    # the OTHER direction — one of THIS guild's own players (family member or otherwise) who was
-    # drag-assigned INTO the shared clan itself lives only in cwl_shared_clan_players, never in
-    # this guild's own cwl_assignments (see handle_post_cwl_enrollment_assign's shared-destination
-    # branch, which deliberately clears any local assignment row). Once this clan stops being a
-    # participating column here, that player would otherwise vanish from the board entirely — not
-    # even falling back to Unassigned — since nothing in the payload builder would ever resolve
-    # their assignment again. Mirroring every currently-confirmed shared-roster player into a
-    # local cwl_assignments row (still pointing at clan_tag, now a "column that doesn't exist"
-    # tag) reuses exactly the same mechanism a plain, never-shared guest clan already gets for
-    # free when deactivated — its stale local assignment simply survives untouched — and the
-    # frontend's new "Assigned to other Guild" column (enrollmentBoard.ts) is what actually
-    # surfaces it instead of leaving it silently invisible. Reuses
-    # mark_cwl_signup_as_shared_clan_guest_sync for the signup half too (not just the "cross-
-    # assigned into MY other clan" case above) — deliberately uniform treatment regardless of
-    # whether this particular player is really this guild's own family member or a stranger:
-    # stamping origin_shared_clan_id means purge_orphaned_shared_clan_guests_sync will correctly
-    # clean up this guild's own now-stale local copy too, the moment the clan's real owning guild
-    # ever reassigns this same player away from clan_tag on ITS OWN board — the shared roster
-    # itself is untouched by any of this (still exactly what get_cwl_shared_clan_players_sync
-    # returns), only local mirrors are ever written here.
+    # Orphaned-assignment preservation (the other direction). One of THIS guild's players
+    # drag-assigned INTO the shared clan lives only in cwl_shared_clan_players, never in this
+    # guild's cwl_assignments (handle_post_cwl_enrollment_assign's shared-destination branch clears
+    # the local row). Once the clan stops being a column here, nothing would resolve that player's
+    # assignment again and they would vanish from the board. So every confirmed shared-roster player
+    # gets a local cwl_assignments row still pointing at clan_tag, the same thing a never-shared
+    # guest clan keeps for free, which the board shows as "Assigned to other Guild"
+    # (enrollmentBoard.ts). The signup half is stamped via
+    # mark_cwl_signup_as_shared_clan_guest_sync, so purge_orphaned_shared_clan_guests_sync cleans
+    # the local copy once the owning guild reassigns the player. Only local mirrors are written; the
+    # shared roster itself is never touched.
     #
-    # Scoped to source == 'admin_override' ONLY (2026-08-16 follow-up, live-testing feedback,
-    # project owner's spec, verbatim: "all players from that guest clan that are not already
-    # assigned to a member clan player roster should be removed from the player pool
-    # completely... only [the one deliberately drag-assigned player] should have stayed"). This
-    # ONLY controls which players get a NEW local mirror row written here — it does NOT delete
-    # anything for anyone else; see the SUPERSEDED note below for why.
-    #
-    # SUPERSEDED 2026-08-19 (rule f, CWL_ENROLLMENT_PLAYER_POOL_REDESIGN_PLAN.md, live bug
-    # report: "Members vanished from player pool after uncheck for StayCalm" — a genuinely
-    # cross-guild-shared clan). This loop used to ALSO delete every non-admin_override shared-
-    # roster player's existing local cwl_signups/cwl_assignments row here (a "stale local-mirror
-    # cleanup" — see git history for the full 2026-08-16 rationale, itself a fix for a real bug
-    # at the time) — correct BEFORE rule f existed, but rule f (2026-08-18) requires a mere
-    # uncheck+Save to be purely cosmetic for the player pool here too, exactly like the plain-clan
-    # branch above (`shared is None`). That deletion is gone: a non-admin_override player's local
-    # mirror (if they already have one, from while this clan was still an active, participating
-    # column) is now left completely untouched by this function. Deletion of the local pool only
-    # ever happens via the explicit "Remove" button (remove_cwl_guest_clan, below) — which itself
-    # still preserves a genuine deliberate placement (see the assignment_source write below).
-    #
-    # Mirror written as assignment_source="admin_override"/locked=True — matching the SAME live
-    # values a real drag-and-drop placement carries, not a softer "orphaned_on_detach"/locked=False
-    # marker (2026-08-19 fix, project owner's spec, verbatim, confirmed explicitly: "'assigned
-    # players remain in their rosters... becomes a guest player automatically' even when the clan
-    # is removed" — NOT just on a mere uncheck). _cleanup_local_pool_for_plain_clan_deactivation_
-    # sync (called unconditionally by remove_cwl_guest_clan right after this) only ever preserves
-    # a row with exactly these values, so writing anything softer here meant Remove silently threw
-    # the "preserved" placement away again the instant after this loop wrote it — this now
-    # actually survives both an Uncheck AND a subsequent (or immediate) Remove, matching the spec.
-    # Excludes a shared_player who is themselves a genuine CURRENT/direct member of clan_tag
-    # (2026-08-19 fix, live bug report, project owner: "STY - Basement" — a real StayCalm member,
-    # deliberately drag-assigned into StayCalm's OWN column — still got mirrored here and rendered
-    # as "Assigned to other Guild" even on a mere UNCHECK, before Remove's own cleanup ever had a
-    # chance to run; project owner's correction of the framing, verbatim: "the assigned to other
-    # guild case serves a different purpose, namely a player that is rightfully member of the
-    # current player pool... but is assigned to another guild's roster" — a real direct member of
-    # clan_tag itself was never "rightfully in THIS guild's pool" to begin with, just a foreign
-    # player along for clan_tag's guest invitation; reuses members_by_tag, already computed above
-    # for the OTHER direction's own membership check). This is the single write-time source of
-    # this mirror — fixing it here (not just in _cleanup_local_pool_for_plain_clan_deactivation_
-    # sync's later purge) matters because that cleanup step never even runs on a plain Uncheck
-    # (rule f, SUPERSEDED note above) — without this, a mere Uncheck (not a full Remove) would
-    # already show clan_tag's own real members as "Assigned to other Guild," which is wrong
-    # regardless of which action triggered it.
+    # Rules, all from the owner's spec:
+    # - Only source == 'admin_override' players get a NEW mirror row. Nothing is deleted for anyone
+    #   else: an Uncheck + Save is purely cosmetic for the pool (rule f,
+    #   CWL_ENROLLMENT_PLAYER_POOL_REDESIGN_PLAN.md); only the explicit Remove button
+    #   (remove_cwl_guest_clan) deletes local pool rows.
+    # - The mirror is written as assignment_source="admin_override"/locked=True, the same values a
+    #   real drag-and-drop placement has, because
+    #   _cleanup_local_pool_for_plain_clan_deactivation_sync (run by Remove right after this)
+    #   preserves only rows with exactly those values. Anything softer would be thrown away again
+    #   immediately.
+    # - A shared player who is a CURRENT member of clan_tag is skipped (members_by_tag, computed
+    #   above): they were never rightfully in this guild's pool. This is the only write path of the
+    #   mirror, and the Remove cleanup never runs on a plain Uncheck, so the check has to be here.
     for shared_player in db.get_cwl_shared_clan_players_sync(shared["id"]):
         tag = shared_player["player_tag"]
         if shared_player["assigned"] and shared_player["source"] == "admin_override" and tag not in members_by_tag:
@@ -3205,37 +3147,25 @@ async def _start_cwl_enrollment_locked(guild_id: int, season: str) -> Dict[str, 
         db.get_cwl_player_season_status_bulk_sync, [p["player_tag"] for p in participants], season,
     )
 
-    # Status precedence (plans/cwl-personal-hub.md Phase 4b) — a real cross-guild response beats
-    # a standing preference, opt-out seeds 'declined', opt-in seeds 'auto_confirmed', otherwise
-    # unchanged 'pending'. Opted-out participants used to be skipped entirely (no row at all);
-    # they now always get seeded, since the row itself is what makes them show as Declined on the
-    # board and in the season overview instead of silently vanishing.
+    # Status precedence (plans/cwl-personal-hub.md Phase 4b): a real cross-guild response beats a
+    # standing preference; opt-out seeds 'declined', opt-in seeds 'auto_confirmed', otherwise
+    # 'pending'. Opted-out participants are always seeded: the row is what shows them as Declined
+    # instead of silently vanishing.
     #
-    # 2026-08-29, project owner's spec (live bug report: DEV's DM guard makes almost the whole
-    # board show "Pending" instead of the newer "Not Invited Yet" status, tracker #0043's own
-    # icon): a bare 'pending' default means "sent the enrollment DM, awaiting response" — don't
-    # seed that for a LINKED participant this guild's own DM-testing guard
-    # (CONFIG.cwl_dm_restrict_to_admin) will prevent from ever actually being sent one. Leave them
-    # with NO row at all instead (shows "Not Invited Yet" on the board) so "Notify New Pool
-    # Members" naturally re-evaluates and catches them the moment DM guard is later disabled (or
-    # this runs on PROD) — mirrors the discipline _send_cwl_enrollment_dm_batch's own "seed only
-    # who we're about to DM" step (below) already applies to a guest player invited after
-    # enrollment started; this just extends it to Start Enrollment's own initial pass.
+    # A bare 'pending' means "enrollment DM sent, awaiting response", so a LINKED participant whom
+    # this guild's DM guard (CONFIG.cwl_dm_restrict_to_admin) will never DM gets no row at all
+    # instead. The board shows them "Not Invited Yet", and "Notify New Pool Members" picks them up
+    # once the guard is off (the same "seed only who we're about to DM" discipline as
+    # _send_cwl_enrollment_dm_batch).
     #
-    # Deliberately does NOT extend this to an UNLINKED participant (discord_id is None): a current
-    # pool member must always "enter the pool" (get a row, so they're visible/assignable on the
-    # board and counted) regardless of whether they can be DMed — a guarantee
-    # test_untracked_guest_clan_members_still_enter_the_pool
-    # (tests/integration/test_cwl_guest_clan_live_scenario.py) locks in for a guest clan's
-    # freshly-CoC-API-synced members, who commonly have no Discord link at all yet. The board
-    # already shows an unlinked participant as "Not Linked" regardless of their seeded status (see
-    # enrollmentBoard.ts's own icon precedence), so gating their seed here would change no visible
-    # outcome anyway — only the DM-guard case actually changes what the admin sees.
+    # An UNLINKED participant (discord_id is None) is always seeded: every pool member must enter
+    # the pool whether or not they can be DMed
+    # (test_untracked_guest_clan_members_still_enter_the_pool,
+    # tests/integration/test_cwl_guest_clan_live_scenario.py), and the board shows them "Not Linked"
+    # either way.
     #
-    # Only ever applies to the bare 'template_confirm'/'pending' default — a real existing_global
-    # response or a permanent-preference-derived status (declined/auto_confirmed) is a genuine
-    # known fact regardless of whether THIS guild's DM can be sent, so those always seed
-    # immediately, unaffected by this check.
+    # Only the bare 'template_confirm'/'pending' default is gated; a real response or a
+    # preference-derived status (declined/auto_confirmed) always seeds immediately.
     signups_to_create: List[Dict[str, Any]] = []
     for participant in participants:
         existing_global = global_status_by_tag.get(participant["player_tag"])
@@ -3312,26 +3242,17 @@ async def _start_cwl_enrollment_locked(guild_id: int, season: str) -> Dict[str, 
         await asyncio.to_thread(db.bulk_create_cwl_signups_sync, event["id"], extra_signups)
         summary["seeded"] += len(extra_signups)
 
-    # Auto-assignment seed — the initial "who probably plays where" suggestion, from each
-    # player's own last real CWL attack, anywhere (2026-08-14 redesign — see
-    # resolve_prior_cwl_assignments()'s docstring). Runs once, here; every later change happens
-    # via manual drag-and-drop on the Manage Enrollment board (assignment_source='admin_override',
-    # locked=True there). Scoped to the guild's FULL member-clan roster, not just this season's
-    # participating clans — the auto-assign target is still restricted to participating clans
-    # (nothing else has a column), but the candidate pool it draws players from is every current
-    # member of every guild clan, so a player whose real clan didn't opt into CWL this season (or
-    # who transferred since their last CWL war) is still correctly resolved and assignable.
+    # Auto-assignment seed: the initial "who probably plays where" suggestion, from each player's
+    # own last real CWL attack, anywhere (see resolve_prior_cwl_assignments()). Runs once, here;
+    # later changes are manual drag-and-drop on the Manage Enrollment board
+    # (assignment_source='admin_override', locked=True). Targets are only participating clans
+    # (nothing else has a column), but candidates are every current member of every guild clan, so a
+    # player whose clan sat this season out, or who moved since their last CWL war, is still placed.
     #
-    # Unioned with participating_clan_tags (2026-08-16, live-testing feedback: a guest clan added
-    # before Start Enrollment ran got a completely empty column despite several of its own current
-    # members having real prior-CWL-attack history for exactly that clan) — resolve_guild_member_
-    # clan_tags() only ever returns the guild's own family by definition, which structurally
-    # excludes every guest clan (the whole point of a guest clan is that it's NOT part of the
-    # family). Without this union, a guest clan's own current members were never even in the
-    # candidate pool to begin with, so resolve_prior_cwl_assignments() could never place them no
-    # matter how much real history they had — this is the exact same union
-    # _build_enrollment_payload() (web_bridge.py) already applies to its own player pool, for the
-    # identical underlying reason.
+    # Unioned with participating_clan_tags because resolve_guild_member_clan_tags() returns only the
+    # guild's own family, which excludes guest clans by definition; without the union a guest clan's
+    # members could never be placed, however much history they have. _build_enrollment_payload()
+    # (web_bridge.py) applies the same union to its player pool.
     all_member_clan_tags = list(set(resolve_guild_member_clan_tags(guild_id)) | set(participating_clan_tags))
     all_members = db.get_current_clan_members_sync(all_member_clan_tags)
     current_member_tags = {p["player_tag"] for p in all_members}
@@ -3351,40 +3272,17 @@ async def _start_cwl_enrollment_locked(guild_id: int, season: str) -> Dict[str, 
     # writes to cwl_shared_clan_players instead when that's the case, matching every other write
     # path in this feature.
     prior_assignments = resolve_prior_cwl_assignments(list(current_member_tags), participating_clan_tags)
-    # A player's CURRENT clan wins over resolve_prior_cwl_assignments' stale "last real CWL
-    # attack" history whenever that current clan is itself a valid, participating target AND the
-    # history it's overriding points OUTSIDE the guild's own clan family (2026-08-19 fix, live bug
-    # report, project owner: "when staycalm gets added during the very start of adding the new
-    # season the theqcrew members get auto assigned to staycalm and not to the qcrew as they
-    # should"). resolve_prior_cwl_assignments' own documented design ("assign to wherever they
-    # last actually played, not wherever they're currently rostered") is still exactly right for a
-    # player whose CURRENT clan isn't participating this season (or isn't tracked at all) — there's
-    # nowhere better to put them, that's the whole reason history is consulted in the first place.
-    # But for a player who is a genuine CURRENT member of a clan that IS participating, that's
-    # unambiguously where they actually belong right now; some earlier season's history for a
-    # totally different participating clan OUTSIDE the family (a guest clan — this override's
-    # actual original bug) must never override that live fact.
+    # A player's CURRENT clan wins over resolve_prior_cwl_assignments()' "last real CWL attack"
+    # history when that clan is participating AND the history points OUTSIDE the guild's own clan
+    # family (most commonly a guest clan). History is still right for a player whose current clan
+    # isn't participating (there is nowhere better to put them). History pointing at one of the
+    # family's own clans is real family CWL history and is left alone, so a player who moved between
+    # family clans after last season keeps their history-based placement.
     #
-    # The family-membership guard (2026-08-20 fix, live bug report, project owner: a multi-clan
-    # family's own player who genuinely played CWL for the family's OTHER clan (#2JYQ909PC, "The
-    # Marines II") last season, then transferred to this family's #2J00L8YRU ("The Marines")
-    # afterward — completely normal end-of-season churn — got redirected away from their accurate,
-    # one-season-old history to their new current clan anyway, purely because that new clan also
-    # happens to participate this season) is what the original fix's own docstring already called
-    # out as the intended scope ("most commonly a guest clan") but the code never actually encoded:
-    # it redirected on ANY participating current clan, not specifically a foreign/guest one. History
-    # that already points at one of the family's OWN clans is real, current-family CWL history, not
-    # stale foreign data — it must be left alone; only history pointing outside the family gets
-    # redirected to the player's real current (participating) clan.
-    #
-    # Only ever REDIRECTS an existing entry — never ADDS one for a tag resolve_prior_cwl_
-    # assignments left out entirely. That set already reflects every other exclusion this
-    # function's caller (start_cwl_enrollment) applies before this point (permanently opted-out
-    # accounts, no real CWL history at all) — reusing it here means this override can't
-    # accidentally resurrect an excluded player into a fresh assignment/signup; it can only fix
-    # WHICH already-valid entry a player has, never manufacture a new one from nothing (see
-    # test_no_cwl_history_leaves_player_unassigned / test_skips_permanently_opted_out_accounts,
-    # which lock this scoping in).
+    # Only REDIRECTS an existing entry, never ADDS one: the history result already reflects every
+    # exclusion start_cwl_enrollment applies (permanently opted out, no CWL history), so this can't
+    # resurrect an excluded player (test_no_cwl_history_leaves_player_unassigned,
+    # test_skips_permanently_opted_out_accounts).
     current_clan_by_tag = {m["player_tag"]: m["clan_tag"] for m in all_members}
     participating_set = set(participating_clan_tags)
     family_clan_tags = set(resolve_guild_member_clan_tags(guild_id))

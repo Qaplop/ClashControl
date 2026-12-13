@@ -44,6 +44,7 @@ in [history/](history/), implementation plans in [plans/](../../plans/) (open) a
 |---|---|
 | [history/DATABASE_ARCHITECTURE_HISTORY.md](history/DATABASE_ARCHITECTURE_HISTORY.md) | Migration phases, maintenance incidents, superseded DB designs |
 | [history/PERFORMANCE_TUNING_HISTORY.md](history/PERFORMANCE_TUNING_HISTORY.md) | Withdrawn GC policy (build 12) and why |
+| [history/CODE_COMMENT_HISTORY.md](history/CODE_COMMENT_HISTORY.md) | Original text of the long dated code comments condensed in Build 224 (measurements, incidents) |
 | [history/changelog-2026-02-to-2026-09.txt](history/changelog-2026-02-to-2026-09.txt) | Changelog entries before 2026-10-01 |
 
 Local-only (gitignored, real infrastructure details): `POSTGRESQL_NAS.md`.

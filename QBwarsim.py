@@ -36,31 +36,18 @@ from concurrent.futures import ProcessPoolExecutor, wait as _cf_wait, ALL_COMPLE
 from typing import Tuple, List, Dict, Any, Optional
 
 # ---------------------------------------------------------------------------
-# CWL league star distribution data (source: clashspot.net, 2026-11 season, refreshed 2026-11-28)
+# CWL league star distribution data (source: clashspot.net; refresh after each CWL season and note
+# the season in the changelog).
 #
-# This dict's key set mirrors the current CoC league ladder — the actual single source of truth
-# for that ladder is clashcontrol/constants.py's CWL_LEAGUE_ORDER (used to derive
-# clashcontrol/ui_cwl_roster.py's CWL_LEAGUE_RANKS picker list, and duplicated as a TS constant in
-# activity/client/src/playerPrefs.ts). If a future CoC league-system change adds/renames a tier,
-# update CWL_LEAGUE_ORDER (and this dict) together — tracker #0047 was exactly this kind of drift,
-# caught only in the picker list, not here.
+# The key set mirrors the CoC league ladder, whose single source of truth is CWL_LEAGUE_ORDER in
+# clashcontrol/constants.py (also behind ui_cwl_roster.py's CWL_LEAGUE_RANKS and the TS copy in
+# activity/client/src/playerPrefs.ts). When a league is added or renamed, update CWL_LEAGUE_ORDER
+# and this dict together (tracker #0047).
 #
-# Rows ordered Legend → Bronze III.
-# Columns: [p_0★+missed, p_1★, p_2★, p_3★]
-# "missed" (player skipped attack) is merged into the 0★ bucket because
-# both outcomes contribute 0 stars to the total.
-# Derived from the 5-column breakdown: 3★%, 2★%, 1★%, 0★%, missed%.
-#
-# Usage: blend these league-level priors with the TH-diff probabilities to
-# produce per-attack star distributions that are calibrated to the actual
-# performance level of each CWL tier.
-#
-# Legend League has had real data since 2026-08 (4 groups, 26 clans; 2026-09: 8 groups, 58 clans)
-# — no longer needs the Titan League I proxy that 2026-07's table used while Legend was rolling out.
-# All leagues below use 2026-09 clashspot.net data (updated 2026-09-30; previously 2026-08,
-# tracker #0048). Refresh this table after each CWL season.
-# Source columns: [3★, 2★, 1★, 0★_with_dmg, 0★_missed]; the last two are
-# combined into p_0★ to produce [p_0★, p_1★, p_2★, p_3★] stored here.
+# Rows ordered Legend → Bronze III. Columns: [p_0★+missed, p_1★, p_2★, p_3★]. The source has
+# [3★, 2★, 1★, 0★_with_dmg, 0★_missed]; the last two are merged into p_0★ because both contribute 0
+# stars. These league-level priors are blended with the TH-diff probabilities to produce per-attack
+# star distributions calibrated to each CWL tier.
 # ---------------------------------------------------------------------------
 CWL_LEAGUE_STAR_DISTRIBUTION: Dict[str, List[float]] = {
     # Legend (2026-11 data: 12 groups, 94 clans)

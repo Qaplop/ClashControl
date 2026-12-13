@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(.\\run_tests.ps1)",
+      "PowerShell(.\\run_tests.ps1 *)",
+      "Bash(python tools/checks/repo_rules.py)",
+      "Bash(python tools/checks/repo_rules.py *)",
+      "Bash(python tools/checks/static_baseline.py)",
+      "PowerShell(python tools/checks/repo_rules.py)",
+      "PowerShell(python tools/checks/repo_rules.py *)",
+      "PowerShell(python tools/checks/static_baseline.py)",
+      "Bash(git status)",
+      "Bash(git status *)",
+      "Bash(git diff)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git check-ignore *)",
+      "Bash(sqlite3 --version)"
+    ]
+  },
+  "enabledMcpjsonServers": [
+    "clashcontrol-tracker"
+  ]
+}

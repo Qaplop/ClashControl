@@ -604,36 +604,17 @@ def _build_enrollment_payload_sync(guild_id: int) -> Dict[str, Any]:
         a["player_tag"]: a["assigned_clan_tag"] for a in db.get_cwl_assignments_sync(event["id"])
     }
 
-    # A local assignment pointing at a clan tag that ISN'T currently a column here needs to be
-    # told apart (2026-08-19, live bug report: unchecking Hohenloher Land — a plain guest clan
-    # tracked by no other guild — rendered its 41 members in the "Assigned to other Guild"
-    # pseudo-column even though no other guild is involved at all). Two real cases can produce
-    # this: (1) a genuinely cross-guild SHARED clan — even one this guild just detached from via
-    # detach_guild_from_shared_clan_on_deactivation, which deliberately mirrors that state into a
-    # local row so the player doesn't vanish (see that function's own "Orphaned-assignment
-    # preservation" comment) — where "Assigned to other Guild" is the correct, real label; (2) a
-    # clan this guild simply UNCHECKED via the plain Configure Participating Clans checkbox, which
-    # is purely cosmetic and leaves cwl_assignments untouched (rule f,
-    # CWL_ENROLLMENT_PLAYER_POOL_REDESIGN_PLAN.md) — no other guild is involved, so the dormant
-    # local row must not be surfaced as if one were; the player should render as Unassigned until
-    # the clan is re-checked, at which point the untouched row brings them straight back.
-    # get_cwl_shared_clan_sync is the same "is this REALLY a cross-guild clan" signal used
-    # throughout this feature (e.g. _prepare_and_save_clan_config_sync above).
-    # A local assignment pointing at a clan tag that ISN'T currently a column here needs to be
-    # told apart (2026-08-19, live bug report: unchecking Hohenloher Land — a plain guest clan
-    # tracked by no other guild — rendered its 41 members in the "Assigned to other Guild"
-    # pseudo-column even though no other guild is involved at all). Two real cases can produce
-    # this: (1) a genuinely cross-guild SHARED clan — even one this guild just detached from via
-    # detach_guild_from_shared_clan_on_deactivation, which deliberately mirrors that state into a
-    # local row so the player doesn't vanish (see that function's own "Orphaned-assignment
-    # preservation" comment) — where "Assigned to other Guild" is the correct, real label; (2) a
-    # clan this guild simply UNCHECKED via the plain Configure Participating Clans checkbox, which
-    # is purely cosmetic and leaves cwl_assignments untouched (rule f,
-    # CWL_ENROLLMENT_PLAYER_POOL_REDESIGN_PLAN.md) — no other guild is involved, so the dormant
-    # local row must not be surfaced as if one were; the player should render as Unassigned until
-    # the clan is re-checked, at which point the untouched row brings them straight back.
-    # get_cwl_shared_clan_sync is the same "is this REALLY a cross-guild clan" signal used
-    # throughout this feature (e.g. _prepare_and_save_clan_config_sync above).
+    # A local assignment pointing at a clan tag that ISN'T currently a column here has two possible
+    # causes, and only one is "Assigned to other Guild":
+    # - a genuinely cross-guild SHARED clan, including one this guild just detached from
+    #   (detach_guild_from_shared_clan_on_deactivation mirrors the assignment into a local row, see
+    #   its "Orphaned-assignment preservation" comment): label it "Assigned to other Guild";
+    # - a clan this guild merely UNCHECKED in Configure Participating Clans, which is purely
+    #   cosmetic and leaves cwl_assignments untouched (rule f,
+    #   CWL_ENROLLMENT_PLAYER_POOL_REDESIGN_PLAN.md): no other guild is involved, so the player
+    #   renders as Unassigned until the clan is re-checked. get_cwl_shared_clan_sync is the "is this
+    #   really a cross-guild clan" signal used throughout this feature (e.g.
+    #   _prepare_and_save_clan_config_sync above).
     participating_clan_tag_set = set(participating_clan_tags)
     for tag, clan_tag in list(assigned_clan_by_tag.items()):
         if clan_tag in participating_clan_tag_set:
@@ -2629,27 +2610,16 @@ async def handle_post_cwl_enrollment_guest(request: web.Request) -> web.Response
             {"error": f"no CWL event exists yet for season {season}"}, status=409
         )
 
-    # Race condition 1 (2026-08-19, guest-player provenance feature, project owner's spec):
-    # reject an individual add if the player's LIVE current clan is already a guest clan on this
-    # event's roster — they're already in the pool via that clan (rule f), so a second,
-    # individual add would be redundant and would wrongly make them independently removable.
-    #
-    # Race condition 2 (2026-08-20, live bug report, project owner: guest-inviting a player
-    # individually while they were already deliberately placed in a DIFFERENT guild's own CWL
-    # roster this season left them showing as plain Unassigned here — nothing at all like the
-    # "Assigned to other Guild" treatment a shared-clan conflict already gets. An individual
-    # guest-player invite is a completely separate code path from a guest CLAN and never gets
-    # cwl_shared_clan_players' cross-guild conflict machinery; without this check, dragging them
-    # into a column here would then give them a SECOND, fully independent placement in a second
-    # guild's roster for the same season — something real CWL rules never allow, and something
-    # this guild has no authority to silently resolve on another guild's behalf. Blocked here
-    # (not silently evicted from the other guild) for the same reason a locked local assignment
-    # elsewhere is never silently overridden either — see find_cwl_player_private_placement_in_
-    # other_guilds_sync's own docstring.
-    # asyncio.to_thread()-wrapped as one atomic unit (2026-08-16, Pitfall 26,
-    # COPILOT_PITFALLS_COOKBOOK.md) — this bridge handler shares the bot's event loop with the
-    # Discord gateway/interactions (see module docstring), so a sync DB call made directly here
-    # would freeze the whole bot exactly like an un-wrapped Discord interaction callback would.
+    # Two rejections, checked atomically with the upsert:
+    # 1. The player's LIVE current clan is already a guest clan on this event's roster: they are in
+    #    the pool through that clan (rule f), and an individual add would wrongly make them
+    #    independently removable.
+    # 2. The player is already deliberately placed in ANOTHER guild's roster this season. Individual
+    #    guest invites don't go through cwl_shared_clan_players' cross-guild conflict handling, so
+    #    without this a drag here would give them a second placement for the same season, which CWL
+    #    never allows and which this guild may not resolve on the other guild's behalf (see
+    #    find_cwl_player_private_placement_in_other_guilds_sync). Wrapped in asyncio.to_thread() as
+    #    one unit: this handler shares the bot's event loop with the Discord gateway (Pitfall 26).
     def _check_and_upsert_sync() -> Optional[str]:
         guest_clan_tags = get_cwl_guest_clan_tags_sync(db, event["id"], guild_id)
         current_clan_tag = db.get_current_clan_tags_for_players_sync([player_tag]).get(player_tag)

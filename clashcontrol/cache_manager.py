@@ -1207,34 +1207,13 @@ class CacheManager:
                 logging.warning(f"[DB-WRITE-THROUGH] db_manager not yet initialized, skipping DB write for {message_key}")
                 return
 
-            # Ensure clan exists in database if clan_tag is set — EXCEPT for whois_player entries.
-            #
-            # THIS IS A REOCCURRENCE, not a first-time bug — same root mistake, different layer:
-            # 2026-07-18 (11) already fixed this exact symptom ("/whois player <name> was
-            # inserting a bogus placeholder row into the clans table for the reported player's
-            # own tag") by removing an identical unconditional `_ensure_clan_exists(clan_tag)`
-            # call from db_manager.py's `_save_leaderboard_message_impl()` — that function still
-            # carries a loud "Do NOT re-add this call" comment today, and correctly has no such
-            # call. But THIS function (the actual public entry point every caller uses —
-            # `_save_leaderboard_message_impl` is only reached via `self.db_manager.
-            # save_leaderboard_message()` below, called FROM here) had its own, separate
-            # `_ensure_clan_exists()` call that the 2026-07-18 fix never touched, since it lived
-            # in a different file/function than what that investigation looked at. It ran on
-            # every single /whois player-report lookup for over a month, unnoticed, until
-            # 2026-08-17 live-testing reproduced the identical symptom the 2026-07-18 entry
-            # describes, verbatim.
-            #
-            # QBdiscordcmds.py's _player_report_logic deliberately reuses this generic
-            # "clan_tag" field to store the PLAYER's own tag for whois_player messages — needed
-            # so its own "delete the previous whois_player entry for this player" cleanup filter
-            # (`v.get("clan_tag") == tag`) keeps working — per that call site's own comment,
-            # "player_tag stored here; field is non-FK constrained". `clan_tag` is still saved
-            # as-is below either way (still needed for that cleanup filter) — only the
-            # clans-table FK-safety call is skipped for this mode.
-            #
-            # DO NOT re-add an unconditional `_ensure_clan_exists()` call here OR in
-            # `_save_leaderboard_message_impl()` (db_manager.py) — this field is NOT guaranteed
-            # to hold a real clan tag, by design, in both places that touch it.
+            # Ensure the clan exists in the database if clan_tag is set, EXCEPT for whois_player
+            # entries: _player_report_logic (QBdiscordcmds.py) stores the PLAYER's tag in this
+            # generic clan_tag field (its "delete the previous whois_player entry" filter needs it;
+            # the field has no FK), so an unconditional _ensure_clan_exists() inserts bogus clan
+            # rows. DO NOT re-add an unconditional _ensure_clan_exists() call here OR in
+            # _save_leaderboard_message_impl() (db_manager.py): this bug has come back once already
+            # through the second of those two places.
             if clan_tag and message_data.get('mode') != 'whois_player':
                 await self.db_manager._ensure_clan_exists(clan_tag)  # type: ignore[union-attr]
             
@@ -3895,26 +3874,13 @@ class CacheManager:
             if db is None:
                 return
 
-            # league_rank is populated ONLY at the moment this exact group is
-            # discovered for the first time — checked BEFORE the upsert below,
-            # so it reflects whether a row for this (group_id, season) existed
-            # coming into this call. That moment is the only one where every
-            # member is *guaranteed* to share one league: a freshly-discovered
-            # group is necessarily still within its own active season. Any
-            # later re-processing of an already-known group (new rounds
-            # revealed, repeat polls, etc.) never touches league_rank again —
-            # once a season ends, promotions/demotions apply almost
-            # immediately and members can diverge to *different* current
-            # leagues, so re-deriving from "any member's current league" at
-            # that point is a coin flip, not a fact. This bit ClashControl in
-            # production twice (see changelog.txt 2026-07-26): a group's
-            # league_rank got overwritten with a promoted/demoted member's
-            # *post*-season league instead of the league the group actually
-            # played. QBhelperfunctions.update_cwl_group_stats's self-heal is
-            # the backstop for a group whose league_rank is still empty after
-            # this (e.g. the one API call below failed) or, in the rare case
-            # something else still gets it wrong — it only ever corrects using
-            # a verified safe-rank cross-check, never a blind "any member" guess.
+            # league_rank is written ONLY when this (group_id, season) is discovered for the first
+            # time (checked BEFORE the upsert below): only then do all members still share one
+            # league. After a season ends, promotions apply almost immediately and members' current
+            # leagues diverge, so re-deriving it later from "any member's current league" is a guess
+            # (it once overwrote correct values). QBhelperfunctions.update_cwl_group_stats'
+            # self-heal is the backstop for a group left without a league_rank (e.g. the API call
+            # below failed); it only corrects via a verified safe-rank cross-check.
             _is_new_group = not await db.cwl_group_exists(_group_id, cwl_season)
 
             _new_rows = await db.upsert_cwl_league_data(

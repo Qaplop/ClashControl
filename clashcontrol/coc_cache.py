@@ -34,40 +34,20 @@ from clashcontrol.exceptions import CacheError
 from clashcontrol.coc_health import coc_retry
 from clashcontrol.constants import WAR_UPDATE_LEAGUES as _WAR_UPDATE_LEAGUES
 
-# Maximum number of coc.Clan objects held in the cache at any time (tracker #0009).
-# Before this cap the cache was TTL-only (hard_ttl_seconds), swept once per update cycle
-# by clear_expired().  During a 22h-recheck wave a single cycle polls thousands of clans,
-# so the cache grew unbounded until the cycle ended — PROD logged
-# "[COC-CACHE-CLEANUP] Removed 5007 expired entries", i.e. ~5000 entries x ~75 KB = ~375 MB
-# resident inside one cycle.  Steady-state occupancy is 300-800 entries (measured from two
-# live memory profiles), so this cap never evicts during normal operation; it only clips
-# the waves.  Eviction is FIFO on insertion order, which for a pure TTL cache means
-# "closest to expiry first" — the same policy (and rationale) as _MAX_TEMP_WAR_OBJECTS
-# in cache_manager.py.
-# 2026-09-04: raised 1500 -> 20000.
+# Maximum number of coc.Clan objects held in the cache (tracker #0009). Without a cap the TTL-only
+# cache grew unbounded during a 22h-recheck wave (~5000 entries x ~75 KB inside one cycle). Eviction
+# is FIFO on insertion order, which for a pure TTL cache means "closest to expiry first" (same as
+# _MAX_TEMP_WAR_OBJECTS in cache_manager.py).
 #
-# WHY THE CAP MUST NOT BIND: smart backdating deliberately schedules a CWL clan to be polled
-# on consecutive cycles around its war boundary (a few minutes before the war ends, then
-# again just after), which is the access pattern this cache was introduced for in the first
-# place.  At 1500 the Phase-1 flood evicted entries within seconds of caching them, so that
-# pattern could never be served — and worse, any hit-rate reading taken at that cap would
-# have described the eviction policy rather than the access pattern.
+# The cap must NOT bind in normal operation: smart backdating polls a CWL clan on consecutive cycles
+# around its war boundary, which is the access pattern this cache serves, and a binding cap evicts
+# those entries within seconds (and would distort the hit-rate figures).
 #
-# SIZING: occupancy is bounded by the TTL, not by the cap — an entry lives 600s, so at most
-# (600 / cycle_period) cycles' worth of clans are alive at once.  Measured peak is 3,053
-# clans/cycle; at the normal 300s period that is ~6.1K entries, and if cycles shorten to
-# ~180s (the sleep floor lets them) it is ~10.2K.  20000 keeps roughly 2x headroom over that
-# worst case so the cap never becomes the thing under measurement.  Anything from ~12K up is
-# equivalent in practice; below ~10K it can start binding during heavy CWL cycles.
-#
-# MEMORY: entries are 69-90 KB each (see the module docstring — a "lazy" coc.Clan pins its
-# whole raw payload).  Realistic peak occupancy is therefore ~0.44 GB at a 300s period and
-# ~0.73 GB at 180s — NOT 20000 x 90 KB, because the TTL sweeps long before the cap is
-# reached.  Against 10 GB of RAM on the server-machine that is comfortable.
-#
-# This is currently a MEASUREMENT setting.  hit_rate= is now reported per population
-# (protected vs other) on every [COC-CACHE-CLEANUP] line; once those numbers are in, size
-# this to what is demonstrably re-read rather than leaving it at a round number.
+# Sizing: occupancy is bounded by the 600s TTL, i.e. (600 / cycle period) cycles of clans. At the
+# measured peak of ~3,050 clans/cycle that is ~6K entries at a 300s period, ~10K at 180s; 20000
+# leaves ~2x headroom. Realistic peak memory is ~0.4-0.7 GB (entries are 69-90 KB, see the module
+# docstring), not 20000 x 90 KB. Size it to what is demonstrably re-read: hit_rate= is reported per
+# population (protected vs other) on every [COC-CACHE-CLEANUP] line.
 MAX_COC_CLAN_CACHE_ENTRIES = 20000
 
 
@@ -446,26 +426,11 @@ class CoCClanCache:
         # Update war log public status (has its own dirty check inside)
         await self._update_warlog_status(clan_obj)
 
-        # Update player info in user_accounts — restricted to clans actually relevant to some
-        # guild (member_clans/member_families or a channel subscription; see
-        # update_all_clan_subscription_statuses()'s tracked_tags computation, which is exactly
-        # what has_active_subscriptions reflects here).
-        #
-        # 2026-08-14 incident: this call used to run unconditionally for EVERY clan_obj this
-        # process's shared get_clan() cache ever touches — which includes every CWL opponent
-        # and family-harvested clan it happens to see (~380K entries in PROD's
-        # clan_name_cache), not just a guild's actual member clans. Two consequences, live on
-        # PROD within the first cycle after this scope bug shipped: (1) update_player_info_in_
-        # user_accounts() does a full O(len(user_accounts)) scan of every registered player
-        # TWICE per call, plus a persist_user() DB write for any clan with never-before-seen
-        # members — multiplying that cost across thousands of one-off opponent clans instead of
-        # a small member-clan set turned every single clan fetch (not just member clans) into a
-        # slow operation, observed as "fetching clan data is super slow" and, because
-        # periodic_main()'s Phase 1 only checks the shutdown event BETWEEN full cycles (not
-        # mid-cycle), made a SIGTERM/kill look unresponsive since a cycle now took far longer to
-        # finish; (2) real clan members of clans the guild never configured (e.g. CWL
-        # opponents) got auto-added to the UNASSIGNED pool, polluting user_players with accounts
-        # nobody asked to track. Gating on has_active_subscriptions fixes both at once.
+        # Update player info in user_accounts only for clans relevant to some guild (member_clans/
+        # member_families or a channel subscription, i.e. has_active_subscriptions, see
+        # update_all_clan_subscription_statuses()). get_clan() also serves every CWL opponent and
+        # harvested clan; running this for those made every clan fetch slow (two full user_accounts
+        # scans plus a DB write per call) and added strangers' accounts to the UNASSIGNED pool.
         if clan_data.get("has_active_subscriptions"):  # type: ignore[union-attr]
             await self.update_player_info_in_user_accounts(clan_obj, self.cache_manager)  # type: ignore[arg-type]
 

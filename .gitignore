@@ -258,7 +258,9 @@ activity/**/.env
 activity/**/.env.local
 activity/**/.env.*.local
 .repo_*backup*/
-.claude/
+.claude/*
+# Shared, reviewed permission allowlist for Claude Code (personal ones stay in settings.local.json)
+!.claude/settings.json
 
 # Bug/feature tracker MCP server's local markdown/attachment mirror (BUG_FEATURE_TRACKER_PLAN.md
 # §6.2) — reporter-uploaded content must never land in git.

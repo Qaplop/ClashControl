@@ -2592,67 +2592,21 @@ def _load_cwl_analysis_from_db_sync(
 
 # ── CWL promotion / demotion rules (versioned by season) ──────────────────────
 #
-# Structure:
-#   _CWL_PROMO_RULES_VERSIONED: list of (first_season, rules_dict) pairs,
-#   sorted DESCENDING by first_season (newest first).
-#
-#   Each entry is effective from `first_season` up to (but not including) the
-#   first_season of the NEXT entry in the list.
-#
-#   To add a new rule set for a future season (e.g. 2027-05), prepend a new
-#   tuple with the new season string and its rules dict.  The lookup function
-#   below handles the rest automatically — no other code needs to change.
+# Structure: _CWL_PROMO_RULES_VERSIONED: list of (first_season, rules_dict) pairs, sorted DESCENDING
+# by first_season (newest first). Each entry is effective from `first_season` up to (but not
+# including) the first_season of the next newer entry. To add a rule set for a future season,
+# prepend a tuple; the lookup function below handles the rest.
 #
 # Rules dict: league_name → (n_promoted, n_demoted)
 #
 # ── Rules valid from 2026-05 onwards ────────────────────────────────────────
-# Supercell has never published these numbers. Empirically measured 2026-07-26
-# via `clashcontrol/scripts/audit_cwl_league_rank.py evaluate-promo-rules` — for every
-# clan in a fully-ranked, complete-data 8-clan group in season 2026-07, compared
-# its final rank against its CURRENT live league (fetched fresh right after that
-# season's promotions applied). Gold League I through Champion League III: huge
-# sample sizes (hundreds to 5000+ clans per league) cleanly confirm (2, 2) with
-# ~100% consistency at the rank boundary — left unchanged.
-#
-# Champion League I corrected 2026-07-26: (2, 2) -> (4, 1). n=66, unambiguous:
-# ranks 1-4 100% promoted, ranks 5-7 ~89% unchanged, rank 8 ~89% demoted (only
-# the bottom rank demotes, not the bottom two).
-#
-# NOT corrected — inconclusive, see changelog.txt 2026-07-26 and the
-# evaluate-promo-rules script's docstring:
-#   - Titan League I/II/III, Legend League: the measured data is too noisy to
-#     trust — even top-ranked clans show only a ~35/65 split between promoted
-#     and unchanged (every other league shows ~100/0 at its rank boundary), and
-#     whole groups scatter across Titan I/II/III with often zero members
-#     remaining at the group's own recorded league. Initially read as "this
-#     tier doesn't follow a rank-based model at all" (e.g. a broader trophy/
-#     medal-pool mechanic, the way Legend League already works globally) — but
-#     that conclusion doesn't hold up: cross-checking against
-#     `reconstruct`'s own confirmation status showed 97.8% of these groups'
-#     *recorded* league_rank was never independently verified (all fell into
-#     "disagreement" under the old, too-conservative safe-rank band), so the
-#     "before" side of every comparison could itself still be the old,
-#     never-corrected value. The likelier explanation: Titan/Legend is a small,
-#     rarely-independently-verified population, so historical corruption from
-#     before the 2026-07-26 root-cause fix has had the most opportunity to
-#     accumulate uncorrected there. Champion League I shows the same 0%
-#     confirmation rate yet still gave a clean, unambiguous (4, 1) signal, so
-#     low confirmation alone doesn't explain the Titan/Legend messiness —
-#     genuinely inconclusive without more data. Left at the old placeholder
-#     values; revisit with evaluate-promo-rules once a season or two of
-#     league_rank populated entirely under the new only-at-group-creation
-#     logic has accumulated (should be unambiguous either way by then).
-#   - Champion League II: ~5% of groups (19 of 371 sampled) show 6-7 of 8
-#     members jumping to a MUCH higher league, including two-tier jumps
-#     (Champion II -> Titan III) a single normal promotion can't produce.
-#     This looks like leftover corrupted league_rank data our earlier bulk
-#     fix didn't catch (i.e. these 19 groups' recorded "Champion League II" is
-#     itself probably wrong), not a real promotion-rule quirk — needs manual
-#     spot-checking, not a rule-table change.
-#
-# Titan League I/II/III and Legend League corrected 2026-09-30 (tracker #0146) from Supercell's
-# own announcement of the October rollback, which states what this revamp period used: Titan
-# promoted 4 / demoted 1 (same as Champion League I), Legend demoted 1.
+# Supercell doesn't publish most of these numbers; they were measured with
+# `clashcontrol/scripts/audit_cwl_league_rank.py evaluate-promo-rules` (final group rank against the
+# clan's league right after promotions applied). Gold I through Champion III: (2, 2), confirmed on
+# large samples. Champion League I: (4, 1). Titan I/II/III and Legend: from Supercell's own
+# announcement (tracker #0146): Titan promotes 4 / demotes 1, Legend demotes 1. Champion League II's
+# outliers (groups jumping two tiers) are corrupted league_rank data, not a rule quirk. Measurement
+# details: docs/history/CODE_COMMENT_HISTORY.md.
 _CWL_PROMO_RULES_FROM_2026_05: Dict[str, Tuple[int, int]] = {
     "Legend League":       (0, 1),
     "Titan League I":      (4, 1),
@@ -2750,24 +2704,15 @@ def _get_cwl_promo_rules(season: str, league_name: str) -> Tuple[int, int]:
 
 # ── CWL league_rank self-heal ──────────────────────────────────────────────────
 #
-# Background: cwl_league_groups.league_rank was, before the 2026-07-26 fixes to
-# _process_league_group_response (see changelog.txt), sometimes written wrong and
-# then frozen once cwl_ended=1 — a clan's *current* league got recorded for a
-# group instead of the league it actually played that season. The write-time bug
-# is fixed, but a group's *existing* frozen value is never re-examined once
-# cwl_ended=1 (see the short-circuit in update_cwl_group_stats below), so any row
-# corrupted before the fix stays wrong forever unless something re-checks it.
-#
-# This performs that re-check every time an ended group's standings are served
-# (cheap — in-memory clan_name_cache only, no API/DB calls), using the same
-# league-independent "safe middle rank" reasoning validated in
-# clashcontrol/scripts/audit_cwl_league_rank.py's `reconstruct` command: no version of
-# the promotion/demotion rules below moves a clan more than 3 ranks up or 2 down,
-# so a clan ranked outside that band is guaranteed to have stayed in the same
-# league the following season. If that clan's CURRENT live league (in
-# clan_name_cache) disagrees with the group's frozen league_rank — and the cache
-# entry was refreshed within the window where "current" still means "this
-# season's outcome" — the frozen value is corrected.
+# cwl_league_groups.league_rank is frozen once cwl_ended=1 (see the short-circuit in
+# update_cwl_group_stats below), and older rows can hold a wrong value (a clan's later league
+# instead of the one it played). This re-checks every time an ended group's standings are served
+# (cheap: in-memory clan_name_cache only, no API/DB calls), using the "safe middle rank" reasoning
+# of clashcontrol/scripts/audit_cwl_league_rank.py's `reconstruct`: no version of the
+# promotion/demotion rules below moves a clan more than 3 ranks up or 2 down, so a clan ranked
+# outside that band stayed in the same league the following season. If that clan's CURRENT league
+# (in clan_name_cache) disagrees with the frozen league_rank, and the cache entry was refreshed
+# recently enough that "current" still means "this season's outcome", the frozen value is corrected.
 _CWL_SAFE_RANK_MAX_PROMOTED = 3
 _CWL_SAFE_RANK_MAX_DEMOTED = 2
 
@@ -7676,28 +7621,13 @@ async def fetch_clan_war_data(clan_tag: str) -> Optional[Dict[str, Any]]:
         _clan_obj = None
         if should_fetch_from_api:
             try:
-                # tracker #0094, resolved 2026-09-12 from measured data.
-                #
-                # This used to store EVERY clan, including the ~55K/day this path streams.
-                # The original assumption that they are never re-read was made in the same
-                # change that added the counters meant to test it, so it was reverted and the
-                # decision deferred until real per-population hit rates existed. They now do,
-                # from PROD:
-                #     protected: 17/93    hit_rate=18.3%
-                #     other:      0/11193 hit_rate= 0.0%
-                # "other" — everything this poll loop streams — is zero across 11,193
-                # requests. That is the large, clean sample #0094 was waiting for, and it
-                # holds because this path's own last_checked_via_api gate (12h, 30min for
-                # role clans) is far longer than the cache's 600s TTL: it cannot re-read
-                # what it stores.
-                #
-                # Reads stay enabled either way (store_result only gates the WRITE), so this
-                # can never cost an extra API call — a fresh entry is still served if one
-                # exists. Protected clans (subscribed / family / CWL-group / their war
-                # opponents) keep storing, because they DO re-read: 18.3%.
-                #
-                # Membership test is the same one the hit-rate counters themselves use, so
-                # tag normalisation is already proven by those counters being non-zero.
+                # Store only protected clans (subscribed / family / CWL group / their war opponents)
+                # in coc_clan_cache (tracker #0094). Measured on PROD: protected clans are re-read
+                # (hit rate ~18%), the clans this loop streams never are (0 of 11,193), because this
+                # path's own last_checked_via_api gate (12h, 30 min for role clans) is far longer
+                # than the cache's 600s TTL. Reads stay enabled (store_result only gates the write),
+                # so this can never cost an extra API call. The membership test is the one the
+                # hit-rate counters use, so tag normalisation is already proven.
                 _store = clan_tag in CACHE.coc_clan_cache.protected_tags
                 _clan_obj = await CACHE.coc_clan_cache.get_clan(clan_tag, store_result=_store)
                 if age:

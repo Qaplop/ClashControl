@@ -1370,26 +1370,10 @@ class CwlCoordinatorConfigurationView(ExpiredSafeView):
         # button. Kept per-clan because the DM has to name the clan someone gained or lost.
         self._pending_notifications: Dict[str, Dict[str, List[str]]] = {}
         self._rebuild_counter = 0
-        # Serializing lock (2026-08-29, two live bug reports against this same mechanism):
-        #
-        # 1) Removing a coordinator via the picker's own chip "x" then immediately clicking Save
-        #    could persist the PRE-removal selection — this view originally had zero guards on
-        #    any handler, the exact class of bug Pitfall 49 (COPILOT_PITFALLS_COOKBOOK.md)
-        #    documents: a fast second click starts running while a still-in-flight first one
-        #    hasn't yet written its own state change, so Save's read of self.coordinators_by_clan
-        #    races ahead of the removal's write to it.
-        #
-        # 2) The first fix used a busy-bool that DROPPED (silently deferred, no state change) any
-        #    interaction arriving while another was mid-flight. That created a worse bug: a live
-        #    report showed 3 users getting picked, Save reporting success, but only 1 actually
-        #    persisted — the 2nd/3rd selection's own change-event arrived while the first was
-        #    still being processed, got dropped entirely, and Discord's client kept showing the
-        #    (never confirmed) 3-chip state client-side since our response never corrected it.
-        #    The CWL_COORDINATOR_LIMIT clamp below never even ran for that dropped event.
-        #
-        # A lock fixes both without losing any event: every handler awaits the lock instead of
-        # bailing out, so a second click still runs — just after the first one finishes — and
-        # Save always reads state only after every earlier-queued mutation has actually applied.
+        # Serializing lock: every handler awaits it instead of bailing out, so no interaction is
+        # lost and Save reads state only after every earlier mutation has applied. Without
+        # serialization, Save could persist a pre-removal selection (Pitfall 49); a busy flag that
+        # DROPPED concurrent events lost picker selections while Discord's client still showed them.
         self._lock = asyncio.Lock()
 
         self._add_clan_select()

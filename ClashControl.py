@@ -191,29 +191,17 @@ def _log_slow_gc(phase: str, info: dict) -> None:  # type: ignore[type-arg]
             gen, elapsed, info.get("collected", 0), info.get("uncollectable", 0),
         )
 
-# Split the per-cycle collection into slices small enough to be invisible. (2026-09-04)
+# Split the per-cycle collection into small gen-0 slices so no single pause is visible. A sweep's
+# cost tracks what it walks (mostly the live young generation), so more frequent, smaller slices
+# shrink each pause: max pause 5.8x lower at every-500, total GC time slightly lower.
 #
-# WHY: even after release_war_object() removed 78% of the garbage, the single end-of-cycle
-# gc.collect(1) still cost 1.135s on PROD — because a sweep's cost tracks what it WALKS, and
-# most of that is the live young generation, not the garbage found. Collecting more often, in
-# smaller slices, shrinks the young generation each pass. Measured at cycle shape: max pause
-# 5.8x lower at every-500, with total GC time slightly LOWER than one big collect (dead objects
-# stop being re-walked by later passes). 1.135s / ~5 lands ~0.2s — under the [LOOP-LAG] warn
-# threshold and 15x under Discord's 3s ACK deadline, i.e. genuinely invisible.
+# This also makes the remaining coc.Clan garbage harmless without lifetime tracking: cached clans
+# are handed to callers and live up to 600s, so their back-references can't be severed the way
+# release_war_object() does for wars. gen-0 passes are shallow and the in-flight population is
+# semaphore-bounded, so promoted survivors don't accumulate.
 #
-# This is what makes the remaining coc.Clan garbage a non-problem WITHOUT lifetime tracking:
-# cached clans are handed to callers and live up to 600s, so severing their back-references the
-# way release_war_object() does for wars would risk breaking a caller still holding one. Making
-# the collection invisible needs no ownership analysis at all.
-#
-# Why mid-cycle collection is safe here when automatic collection was not: the problem with the
-# automatic collector was the *generation depth* (gen-2 sweeps walking the whole heap), not the
-# timing. gen-0 is shallow, and the in-flight population is semaphore-bounded (~50 clans), so
-# each pass walks almost nothing live. Measured: no gen-2 backlog growth across cycles, so
-# promoted survivors do not accumulate.
-#
-# every-100 measured WORSE than every-500 (per-call overhead dominates) — do not lower this
-# without re-measuring. GC_CHUNK_EVERY=0 disables chunking.
+# every-100 measured worse than every-500 (per-call overhead): re-measure before lowering.
+# GC_CHUNK_EVERY=0 disables chunking. Measurements: PERFORMANCE_TUNING.md.
 _CHUNK_COLLECT_EVERY: int = max(0, int(os.getenv("GC_CHUNK_EVERY", "500") or 500))
 _chunk_collect_counter: int = 0
 
@@ -240,26 +228,11 @@ def maybe_chunk_collect() -> None:
 
 
 if not any(getattr(_cb, "__name__", None) == "_log_slow_gc" for _cb in gc.callbacks):
-    # Name-based (not identity-based) dedup guard: QBdiscordcmds.py does
-    # `from ClashControl import GLOBAL_GUILD_ID, run_nightly_maintenance_routine,
-    # is_history_migration_due` at module level. Since this file runs as
-    # `__main__`, that import makes Python load it a SECOND time under the
-    # module name "ClashControl" (sys.modules has no entry for "ClashControl", only
-    # "__main__", so it doesn't recognize this as already-loaded) — re-running
-    # every top-level statement in this file a second time. The
-    # `if __name__ == "__main__":` guard at the bottom correctly stops that
-    # second execution from starting a second bot connection, but a bare
-    # `gc.callbacks.append(...)` isn't idempotent: each execution creates a new
-    # closure object, so the list ends up with two separate entries and every
-    # real GC pause gets logged twice (confirmed live in prod 2026-08-08 —
-    # every [GC-AUTO] line appeared as an exact near-duplicate pair). Checking
-    # by `__name__` instead of object identity catches the duplicate across
-    # separate executions, where identity checks (`is`/`in` on the function
-    # object) can't. The root cause (the circular import itself) is left
-    # alone — fixing that is a larger, separate change — but ANY future
-    # module-level code here that mutates shared/global state (not just
-    # simple def/class/import) needs the same kind of guard, or it will
-    # silently double up too.
+    # Dedup by name, not identity: QBdiscordcmds.py imports from ClashControl, which loads this file
+    # a second time as module "ClashControl" and re-runs every top-level statement, so each run
+    # creates a new closure and a bare append would register the callback twice (every GC pause
+    # logged twice). Any module-level code here that mutates shared state needs the same guard
+    # (Pitfall 22).
     gc.callbacks.append(_log_slow_gc)
 
 import platform
@@ -1209,65 +1182,24 @@ async def main() -> None:
 
     # Categorize clans based on subscription status and last update time.
     #
-    # PERFORMANCE/BLOCKING NOTE: CACHE.clan_name_cache holds ~380K entries in
-    # PROD (every clan ever encountered via CWL family harvesting, not just
-    # this cycle's active/inactive counts). This loop is 100% synchronous
-    # (dict lookups + cached datetime parsing, no I/O) and previously had NO
-    # yield points, so it ran as one uninterrupted ~4s block every single
-    # cycle — freezing Discord heartbeat/gateway processing and slash-command
-    # handling for that whole duration, every ~5 minutes, day-round. Confirmed
-    # via clashcontrol/scripts/log_time_gaps.py: a consistent ~4.1-4.2s silent gap
-    # between "Starting clan war info updates..." and the next log line, every
-    # cycle, regardless of how many clans were actually due for update.
-    # Fix: yield every 2000 clans so the event loop can interleave heartbeat/
-    # interaction handling; ~380K/2000 = ~190 yields/cycle at negligible
-    # overhead (asyncio.sleep(0) is a few µs), bounding any single blocking
-    # stretch to a small fraction of the original ~4s.
+    # This scans all of CACHE.clan_name_cache (hundreds of thousands of entries) synchronously, so
+    # it yields every 2000 clans to keep the Discord heartbeat and interactions running.
     #
-    # SUPERSEDED (2026-09-04) — the population shifted, read this before trusting the
-    # paragraph below. The ">99.9% are passively-tracked" premise held in 2026-07 but does
-    # NOT any more: CWL discovery has since promoted a large share, and track_war_updates=1
-    # is now 152,402 of 461,933 (33%). Measured consequence: the fast-rejected majority is
-    # CHEAP (~3.7 us/clan) and the tracked minority is EXPENSIVE (~43.9 us/clan), so the
-    # cost is NOT "pure per-iteration loop overhead" — it is concentrated per-clan
-    # computation in the tracked path. Skipping the rejected 312K entries entirely (the
-    # tracked-clan index) bought only ~1.2s of a 7.8s loop, exactly because they were the
-    # cheap ones. The real wins were memoizing the per-clan constants that path recomputed
-    # every cycle: see _backdated_for() (~63%) and _recheck_cutoff_for() (~31%).
+    # Cost profile: the track_war_updates=False majority is rejected on the first check and is cheap
+    # (~4 us/clan); the tracked minority is expensive (~44 us/clan). The real savings therefore came
+    # from memoizing that path's per-clan constants (_backdated_for(), _recheck_cutoff_for()), not
+    # from skipping the rejected entries. The snapshot is `list(.items())`, never a live view,
+    # because other coroutines (e.g. WAR-DISCOVERY) can mutate clan_name_cache across the yields.
+    # The fast-reject lookups use EAFP instead of isinstance() for the same per-iteration cost
+    # reason.
     #
-    # MICRO-OPTIMIZATION (2026-07-18): measured >99.9% of the ~380K entries
-    # are passively-tracked enemy clans (track_war_updates=False) that get
-    # rejected on the very first check — the cost is pure CPython per-
-    # iteration loop overhead, not wasted per-clan computation. Two cheap
-    # wins that don't change any polling-eligibility semantics:
-    #   1. Snapshot `.items()` instead of `.keys()` + a second `[clan_tag]`
-    #      dict lookup per clan — halves the dict-lookup count. Still a full
-    #      `list(...)` snapshot (not a live view) because this loop yields
-    #      via asyncio.sleep(0), and other coroutines (e.g. WAR-DISCOVERY
-    #      upserting a newly scouted enemy clan) can mutate
-    #      CACHE.clan_name_cache between yields — iterating a live view
-    #      would risk "dictionary changed size during iteration".
-    #   2. Replace the per-clan isinstance() check with EAFP (try/except
-    #      AttributeError) around the two most common fast-reject lookups.
-    #      isinstance() has real per-call overhead at this iteration count;
-    #      exception handling costs ~nothing when no exception is raised,
-    #      which is true for >99.9% of entries.
-    # NOT changed: this remains an O(n_all_clans) scan. A real fix (an
-    # incrementally-maintained "pollable clan tags" set/index) was
-    # considered but rejected for now — it requires touching every one of
-    # the ~6-8 call sites that create/mutate track_war_updates/is_deleted,
-    # and this exact class of stale-derived-state bug has bitten this
-    # codebase before (see changelog: ~40K Master III+ clans silently
-    # stopped being polled). Not worth the correctness risk for a step
-    # that's already non-blocking.
-    # Passive-clan monthly refresh (Phase 1.6, see CLAN_WAR_TRACKING.md write-path 8)
-    # piggybacks its candidate discovery on THIS loop instead of running a second
-    # full clan_name_cache scan: this loop already visits every clan every cycle
-    # and fast-rejects exactly the track_war_updates=False population Phase 1.6
-    # needs — collecting candidates here during that already-paid-for pass cut a
-    # ~5s redundant second scan entirely (confirmed via prod [CATEGORIZE-TIMING]
-    # vs the old separate [PASSIVE-REFRESH] scan line, both ~5s for the same
-    # ~420K clans).
+    # This stays an O(all clans) scan on purpose: an incrementally maintained "pollable tags" index
+    # would have to be kept in sync by every writer of track_war_updates/is_deleted, and stale
+    # derived state of exactly that kind once silently stopped polling ~40K clans.
+    #
+    # The passive-clan monthly refresh (Phase 1.6, CLAN_WAR_TRACKING.md write-path 8) collects its
+    # candidates in this same pass, since it needs exactly the population this loop fast-rejects; a
+    # separate scan cost another ~5s per cycle.
     _passive_refresh_candidates: list[tuple[str, str]] = []  # (clan_tag, sort_key)
     _passive_refresh_cutoff = now - timedelta(days=PASSIVE_CLAN_REFRESH_INTERVAL_DAYS)
     # Rescan when the interval has elapsed, or early when we have drained a cache that
@@ -1478,53 +1410,17 @@ async def main() -> None:
     inactive_clans = [(ct, ia) for ct, ia in clans_to_update if not ia]
 
     # ---- Thundering-herd guard ----
-    # After a restart or mass-expiry, thousands of inactive clans can expire
-    # their 22h check simultaneously.  Cap per-cycle to keep cycles short.
-    # Stalest clans (longest since last update) get priority.
+    # After a restart or mass expiry, thousands of inactive clans can hit their 22h check at once.
+    # Cap them per cycle to keep cycles short; the stalest clans go first.
     #
-    # War-critical clans (temp_war_metadata.state preparation/in_war) are EXEMPT
-    # from the cap: their poll must capture the in_war snapshot before the battle
-    # day ends, otherwise the preparation temp file is never overwritten and later
-    # gets removed as stale.  Smart-backdating schedules these polls at a precise
-    # time, but a staleness-only cap would defer them behind the huge warless
-    # backlog (starvation), defeating the schedule.  Active-war clans are extremely
-    # rare in the inactive pool (~2 per 5000), so exempting them is near-zero cost.
+    # War-critical clans (temp_war_metadata.state preparation/in_war) are exempt: their poll must
+    # capture the in_war snapshot before the battle day ends, and smart backdating schedules it
+    # precisely, so a staleness-only cap would starve them behind the warless backlog. They are ~2
+    # per 5000, so the exemption costs almost nothing.
     #
-    # 2026-09-05 (Stage 3 follow-up): raised 1500 -> 3000 -> 5000 over the course of the day, each
-    # step applied on PROD first and observed there before being brought back into the source.
-    # 5000 was observed to fit both the cycle-time and the memory budget on PROD. Note this
-    # returns the cap to its original pre-tracker-#0009 value: the 5000 -> 1500 cut below was
-    # made for a memory cost that Stage 3 has since removed, so this is a revert of that
-    # mitigation rather than a new tuning.
-    #
-    # ⚠️ EVERY MEMORY FIGURE BELOW IS DEPRECATED FOR THE CURRENT CODE. They were measured before
-    # Stage 3 and describe a cost model that no longer holds: fetch_results held a coc.ClanWar per
-    # polled clan then, and holds only the (much smaller) payload dict now. Treat them as
-    # historical context for why a cap exists at all, NOT as a current bound, and do not derive a
-    # new number from them.
-    #
-    # MEASURED 2026-09-06 (tracker #0009, PROD build 26/27, 13.5h uninterrupted, 159 cycles): this
-    # cap does NOT have a significant influence on RSS. Pairing each cycle's RSS against its clan
-    # count gives r=-0.83 (ANTI-correlated) — the single highest-N cycle (4376 clans, near this
-    # cap) had the LOWEST RSS of the whole run (1721 MB), while RSS climbed to 7481 MB overnight as
-    # clan-count-per-cycle fell. There is no per-clan slope to derive here, and no ceiling to find
-    # by raising this cap further — 5000 stays as-is; the actual RSS driver (concurrent-active-war
-    # count and/or the still-coc.py-object-based CWL league-war/group caches, NOT this throttle)
-    # is tracked separately as bug #0106. Do not re-run this cap-vs-RSS comparison expecting a
-    # different relationship to emerge — the data says this isn't where the cost lives.
-    #
-    # Historical (pre-Stage-3, 2026-08-29, tracker #0009), retained for context only: the cap was
-    # lowered 5000 -> 1500 as a memory bound rather than a runtime one, because every clan polled
-    # in a cycle was held simultaneously — its coc.ClanWar in fetch_results until Phase 3
-    # consumed it (each pinning ~120-170 KB of raw API payload via coc.py's un-exhausted
-    # _iter_members generator), plus its coc.Clan in coc_clan_cache (~69-90 KB each). A
-    # 3800-4200-clan wave cost +541 to +700 MB of RSS in a SINGLE cycle on PROD while quiet
-    # cycles gave back only 10-40 MB, so each wave ratcheted the floor up until the process sat
-    # at ~6 GB. Cycle-size distribution over 963 cycles: median 669, p75 857, p90 1317, p95 1929,
-    # mean 817.
-    #
-    # War-critical clans stay exempt from the cap below regardless, so nothing latency-sensitive
-    # is deferred by this.
+    # The cap bounds cycle time, not memory: measured on PROD (tracker #0009), per-cycle clan count
+    # does not drive RSS (r=-0.83, anti-correlated), so don't tune this value for memory. History of
+    # the value and the old memory measurements: docs/history/CODE_COMMENT_HISTORY.md.
     _MAX_INACTIVE_PER_CYCLE = 5000
     _overdue_total = len(inactive_clans)  # snapshot before capping, for CYCLE-SUMMARY
     if len(inactive_clans) > _MAX_INACTIVE_PER_CYCLE:
@@ -1642,32 +1538,15 @@ async def main() -> None:
     # ============================================================================
     # PHASE 1: PARALLEL API FETCHES (async, all clans simultaneously)
     # ============================================================================
-    # Semaphore to cap concurrent CoC API fetches.
-    # Without this, asyncio.gather launches ALL clans simultaneously (potentially
-    # thousands of tasks), creating hundreds of concurrent outgoing connections.
-    # 50 balances throughput vs API/SSL connection pressure. ==> 20 for more safety margin.
-    # 2026-09-04: 20 -> 50, RETRYING a change that failed on 2026-09-03.
+    # Cap concurrent CoC API fetches; without it asyncio.gather would open thousands of connections
+    # at once. 50 is where [PHASE-1-CPU] showed headroom: slow cycles were the idle ones (cores_busy
+    # 0.43-0.89, waiting rather than computing), and the request rate stays bounded by the 80 req/s
+    # WallClockBatchThrottler regardless.
     #
-    # That first attempt (25.6 -> 23.4 clans/s, i.e. nothing, while latency went 0.78s ->
-    # 2.14s) was run against a broken rate limiter and a 6-thread to_thread pool: coc.py's
-    # BatchThrottler gated on time.process_time() rather than wall-clock, so the real
-    # request ceiling was unrelated to throttle_limit, and every temp-file write queued
-    # behind min(32, cpu_count+4)=6 threads.  Both are fixed (WallClockBatchThrottler at
-    # 80 req/s; explicit 16-worker executor), so the earlier null result no longer describes
-    # this system and is not evidence against retrying.
-    #
-    # What now says there is headroom: [PHASE-1-CPU] shows cores_busy between 0.43 and 0.89
-    # with ms/clan correlating at -0.87 — the SLOW cycles are the IDLE ones, spending up to
-    # 57% of Phase 1 waiting rather than computing.  Extrapolating each cycle to
-    # cores_busy=1.0 puts the CPU-saturation ceiling near 50 req/s, comfortably under the
-    # 80 req/s throttle, and reaching it on the worst cycles needs ~47 concurrent.
-    #
-    # FALSIFIER: cores_busy on [PHASE-1-CPU] must rise toward 1.0 AND ms/clan must fall.
-    # If concurrency rises while cores_busy stays ~0.43 and ms/clan stays ~70, the wait is
-    # per-request API latency, which no amount of concurrency reaches — revert to 20 and
-    # stop pulling this lever.  Watch api_fail:Network in [CYCLE-SUMMARY] too: the failure
-    # mode for too much concurrency here is SSL/connection pressure, not 429s (the
-    # throttler bounds the request rate independently).
+    # Falsifier: raising this must push cores_busy toward 1.0 and lower ms/clan. If cores_busy stays
+    # ~0.43 and ms/clan ~70, the wait is per-request API latency, which concurrency can't reach: go
+    # back to 20. Watch api_fail:Network in [CYCLE-SUMMARY]; too much concurrency fails as
+    # SSL/connection pressure, not 429s.
     _FETCH_CONCURRENCY = 50
     _fetch_semaphore = asyncio.Semaphore(_FETCH_CONCURRENCY)
 
@@ -2828,40 +2707,20 @@ async def run_nightly_maintenance_routine(db_mgr: Any, run_migration: bool, skip
             # and stays warm for the full 25h TTL until the next nightly run.
             await _warm_global_db_stats_cache(force_refresh=True)
 
-        # Step 5: nightly full GC sweep — a BACKSTOP since 2026-09-08, no longer the only
-        # reclaim path. Automatic collection is enabled again (see the [GC-POLICY] block near
-        # the startup gc.freeze()), so CPython reclaims continuously and this exists to catch
-        # anything that policy misses, and to give a measured full-sweep datapoint per day.
-        # NOTE: this runs AFTER nightly_db_maintenance() has cleared db_maintenance_mode, so
-        # Discord commands are NOT blocked during this sweep; its pause is visible to users.
-        # It still belongs in this low-traffic window rather than the update cycle's sleep
-        # window (the bot is idle then, which is when users are most likely to be interacting).
+        # Step 5: nightly full GC sweep, a backstop. Automatic collection is enabled (see the
+        # [GC-POLICY] block at startup), so this catches whatever that policy misses and gives one
+        # measured full-sweep datapoint per day. It runs after nightly_db_maintenance() has cleared
+        # db_maintenance_mode, so commands are NOT blocked and the pause is visible; it still
+        # belongs in this low-traffic window, not the cycle's sleep window, when users are most
+        # active.
         #
-        # NO LONGER unfreeze()/re-freeze() (2026-09-08, tracker #0106). It used to do
-        # unfreeze -> collect -> collect -> freeze, and the re-freeze was the problem:
-        # gc.freeze() moves EVERYTHING currently tracked into the permanent generation, so
-        # running it at 03:00 froze whatever happened to be live at that instant — the
-        # in-flight war population, coc_clan_cache, the CWL caches — not just the permanent
-        # baseline. Measured: the startup freeze covers ~616k objects (clan_name_cache +
-        # temp_war_metadata + discord.py's caches, all genuinely permanent), while the nightly
-        # re-freeze covered 1,282,713-2,903,579 — 2 to 4.7x as many.
+        # No unfreeze()/re-freeze() here (tracker #0106): gc.freeze() freezes everything live at
+        # that moment, so a 03:00 re-freeze also froze the transient war population and caches
+        # (2-4.7x the startup freeze), and frozen cyclic garbage stays invisible to the collector
+        # until the next unfreeze. The startup freeze stays pure (genuinely permanent caches only).
         #
-        # Those extra 0.7-2.3M objects are transient, and freezing them is not harmless:
-        # frozen objects are exempt from cyclic collection. Acyclic garbage still dies by
-        # refcounting, but coc.py's graphs are cyclic by construction, so a coc.Clan frozen at
-        # 03:00 and TTL-evicted at 03:10 became garbage the collector could not see until the
-        # NEXT night's unfreeze, 24h later. Under the old disabled-collector policy that was
-        # dwarfed by the ~10M/day promotion leak; with automatic collection restored it would
-        # be the largest remaining surface the GC cannot see.
-        #
-        # Dropping the unfreeze/re-freeze pair keeps the startup freeze PURE — only the
-        # genuinely-permanent caches, which produce no garbage — while the full collect below
-        # still covers everything not frozen. What this gives up is folding post-startup
-        # permanent growth into the frozen set (clan_name_cache gained ~400 entries across a
-        # day), which is a trivial cost against a six-figure nightly leak.
-        #
-        # asyncio.to_thread() here only keeps the Discord heartbeat *task* schedulable while it
-        # runs (Pitfall 16) — best-effort, never fails maintenance.
+        # asyncio.to_thread() only keeps the heartbeat task schedulable while it runs (Pitfall 16);
+        # this is best-effort and never fails maintenance.
         try:
             def _nightly_gc_refresh() -> tuple[int, float, float]:
                 global _gc_deliberate
@@ -3652,32 +3511,20 @@ async def periodic_main() -> None:
                     # Never let the stopgap be the thing that breaks the cycle.
                     logging.error(f"[RSS-RESTART] Check failed (non-fatal): {_rss_ex}", exc_info=True)
 
-                # --- Nightly DB maintenance ---
-                # Run once per 24 h at exactly 03:00 UTC (hour == 3, minute == 0).
-                # Chosen at 03:00 UTC because CWL wars end before ~01:00 UTC, so the
-                # heavy burst of war_attacks inserts will have settled and the bot is
-                # at its most idle.  WAL checkpoint + REINDEX + ANALYZE typically complete
-                # in 30-60s.  VACUUM duration depends on freelist size and disk speed: on
-                # an SSD a 1 GB freelist takes ~30s; on a server-machine HDD the same can take 30-60+
-                # minutes.  The task runs as asyncio.create_task() so the event loop (and
-                # Discord heartbeat) are never blocked — only DB commands are blocked via
-                # db_maintenance_mode=True while the VACUUM holds an EXCLUSIVE lock.
+                # --- Nightly DB maintenance --- Once per 24 h at 03:00 UTC: CWL wars end before
+                # ~01:00 UTC, so the war_attacks burst has settled and the bot is at its most idle.
+                # WAL checkpoint + REINDEX + ANALYZE take 30-60s; VACUUM depends on freelist size
+                # and disk (minutes on an HDD). It runs as a task, so the event loop and heartbeat
+                # are never blocked; only DB commands are, via db_maintenance_mode, while VACUUM
+                # holds its EXCLUSIVE lock.
                 #
-                # IMPORTANT (2026-07-18): deliberately placed HERE — after
-                # _post_cycle_cleanup() and memtrace have already finished, and after
-                # the maintenance_pending/optimize_db_pending/force_cycle_pending checks
-                # above (which `continue` early and skip this section entirely) — so
-                # the archive-move/DB-maintenance task never overlaps with the same
-                # cycle's own cache cleanup or with a concurrent /admin-triggered
-                # maintenance/shutdown/immediate-next-cycle request. Previously this
-                # was scheduled immediately after "[CYCLE-END] Update cycle completed",
-                # racing [ARCHIVE-MOVE] against [COC-CACHE-CLEANUP]/gc.collect() on
-                # separate threads for the server-machine's I/O and CPU. Now it only starts once
-                # the cycle has truly finished and is about to enter its sleep wait.
+                # Placed here on purpose: after _post_cycle_cleanup() and memtrace, and after the
+                # maintenance_pending/ optimize_db_pending/force_cycle_pending checks above (which
+                # `continue` early), so it never overlaps this cycle's cache cleanup or an
+                # /admin-triggered maintenance, shutdown or immediate next cycle.
                 #
-                # Persistence: last_db_maintenance is loaded from bot_metadata on the
-                # first cycle so a bot restart within the same 03:00 window does not
-                # double-fire maintenance.
+                # last_db_maintenance is loaded from bot_metadata on the first cycle, so a restart
+                # inside the 03:00 window doesn't run maintenance twice.
                 QBcore.current_cycle_phase = "sleep"
                 _now_utc = datetime.now(timezone.utc)
                 if CACHE.last_db_maintenance is None and CACHE.db_manager is not None:
@@ -4331,30 +4178,12 @@ async def _run_startup_initialization() -> None:
             }
             logging.info(f"📊 Cache stats: {stats}")
 
-            # GC thresholds are set further down, in the [GC-POLICY] block. (2026-09-09)
-            #
-            # History, because two separate wrong mental models have been coded here already:
-            #
-            # 1. This used to call gc.set_threshold(700, 10, 20) — "raise the gen-2 multiplier
-            #    to 20, gen-0/gen-1 left at their defaults" (2026-08-17,
-            #    CWL_PROD_PERFORMANCE_FIX_PLAN.md P2 Step 10). Written against Python <=3.11,
-            #    whose default really was (700, 10, 10). **Python 3.12 raised the gen-0 default
-            #    to 2000**, so on 3.14 that call silently *lowered* gen-0 from 2000 to 700,
-            #    tripling how often gen-0 runs (measured: 1,214 gen-0 collections vs 425 for the
-            #    same workload) while buying nothing.
-            #
-            # 2. The 2026-09-04 replacement comment then claimed threshold2 no longer gates full
-            #    sweeps at all, because "3.13 replaced the three-generation collector with an
-            #    incremental one". **That is not true of the deployed interpreter.** The
-            #    incremental collector landed in 3.14.0 and was ROLLED BACK in 3.14.5; PROD runs
-            #    3.14.7, i.e. the classic generational collector, where thresholds gate exactly
-            #    what the docs say they gate. The measurement behind that claim (threshold2 of 20
-            #    vs 1000 producing the same gen-2 count) is better explained by the
-            #    long_lived_pending heuristic, which gates full sweeps independently of
-            #    threshold2.
-            #
-            # The rule both mistakes violate: re-measure on the *deployed* Python version, and
-            # check whether a CPython change was later reverted before reasoning from it.
+            # GC thresholds are set further down, in the [GC-POLICY] block. Two rules from past
+            # mistakes here: re-measure on the *deployed* Python version (3.12 raised the gen-0
+            # default from 700 to 2000, so a hard-coded (700, 10, 20) silently tripled gen-0 runs),
+            # and check whether a CPython change was later reverted before reasoning from it (the
+            # 3.14.0 incremental collector was rolled back in 3.14.5; thresholds gate exactly what
+            # the docs say). Details: PERFORMANCE_TUNING.md.
             _gc_thresholds = gc.get_threshold()
 
             # Freeze the just-loaded CACHE state into gc's permanent generation.
@@ -4386,75 +4215,24 @@ async def _run_startup_initialization() -> None:
             _frozen_count = await asyncio.to_thread(_freeze_startup_heap)
             logging.info(f"[GC-FREEZE] Froze {_frozen_count:,} startup object(s) into the permanent generation")
 
-            # Take automatic collection off CPython's schedule and put it on ours. (2026-09-04)
+            # GC policy: automatic collection stays ON and is made cheap (tracker #0106,
+            # PERFORMANCE_TUNING.md).
             #
-            # WHY: every Discord-responsiveness stall this bot has ever had is an automatic
-            # gen-2 sweep. Measured on PROD build 11 — 11 of 11 `[LOOP-LAG]` stalls matched a
-            # `[GC-AUTO]` pause within the watchdog's 100ms probe resolution (0.54/0.69/0.74/
-            # 0.96/1.05/1.25/1.74/1.27/1.57/1.91/2.42s), while p95 *between* collections was
-            # 0.046s. Several exceeded Discord's 3s interaction ACK deadline. GC holds the GIL,
-            # so no amount of to_thread-ing or awaiting can hide it (Pitfall 16).
+            # Why GC matters here: coc.py's war graph is cyclic by construction (WarAttack.war,
+            # WarClan._war point back at the ClanWar), so every cycle produces ~300k objects that
+            # only the cyclic collector can free, and automatic gen-2 sweeps were behind every
+            # [LOOP-LAG] stall measured (0.5-2.4s, some past Discord's 3s ACK deadline). GC holds
+            # the GIL, so to_thread can't hide it (Pitfall 16).
             #
-            # The sweeps were also almost pure waste: most reclaimed only 1,350-3,918 objects for
-            # that 0.5-1.8s, because an automatic sweep fires on allocation volume and so lands
-            # mid-cycle, walking the whole in-flight war population while it is still LIVE.
+            # Why not disable it and collect on our own schedule: that was tried (gc.disable() +
+            # gc.collect(1) per cycle) and reversed. A collection promotes every survivor, so a
+            # gen-1 collect at cycle end, with that cycle's wars still live, pushed ~20k objects per
+            # cycle into gen-2, where only the nightly sweep reached them: ~10M objects/day of heap
+            # growth.
             #
-            # WHY THE GARBAGE EXISTS AT ALL: coc.py's war graph is cyclic by construction —
-            # `WarAttack.war` and `WarClan._war` point back at the ClanWar. So ~2,050 wars x ~150
-            # objects of *unavoidably* GC-only garbage per cycle; refcounting can never free it
-            # (matches PROD's observed collected=320,701 / 273,627 almost exactly). It must be
-            # swept. The lever is WHICH sweep, not whether.
-            #
-            # THE POLICY. Automatic collection off, and instead:
-            #   - per cycle, in _post_cycle_cleanup(): gc.collect(1). With nothing being promoted
-            #     on CPython's schedule, that entire war population is still in the young
-            #     generations, so a young-only collect reclaims all of it without walking the
-            #     long-lived heap. Measured at PROD shape: 0.018s and 311,448 objects reclaimed,
-            #     versus 0.5-2.4s for the automatic gen-2 sweeps it replaces.
-            #   - nightly, in the maintenance window: unfreeze -> full gc.collect() -> re-freeze
-            #     (already implemented below). That is where any multi-second full sweep belongs,
-            #     because db_maintenance_mode already blocks Discord commands there.
-            #
-            # Verified over 14 simulated cycles at PROD shape: RSS flat (116 -> 120 MB, no
-            # drift), 311,448 objects reclaimed every single cycle, and the nightly full sweep
-            # then found just 1,064 objects in 0.001s — a safety net, not the main event.
-            #
-            # NOTE the sleep window is NOT a safe place to hide a multi-second pause: the bot is
-            # idle then, which is precisely when a user is most likely to be interacting with it.
-            # Only the nightly maintenance window is genuinely free, because commands are blocked.
-            #
-            # Deliberately NOT "gc.freeze() every cycle": freezing is right for the large static
-            # caches (the startup freeze above makes a full collect measurably free — 0.056s ->
-            # 0.000s over 1M objects) and wrong for the war population, which is rebuilt every
-            # cycle. Freezing that would make its garbage permanent — the exact pile-up we are
-            # avoiding.
-            #
-            # REVERSED 2026-09-08 (tracker #0106). Everything above this line is the 2026-09-04
-            # rationale and it is preserved because the LOOP-LAG measurements in it are real.
-            # What it got wrong is the conclusion, and the error is worth stating plainly:
-            #
-            #   `gc.collect(1)` does not merely fail to reclaim generation-2 garbage — it
-            #   CREATES it. CPython promotes every surviving object to the next generation on
-            #   each collection. Called at cycle end, while that cycle's war population is
-            #   still live, it promoted ~20k survivors per cycle straight into generation 2,
-            #   which automatic collection being off then left undrained until 03:00 UTC.
-            #
-            # Confirmed by direct experiment on 3.14.7 (PROD's version): after surviving even
-            # ONE gc.collect(1), a cyclic object is unreachable to every later gc.collect(1)
-            # — they free 0 and return in 0.0ms — and only gc.collect(2) frees it. The
-            # arithmetic matches PROD: ~480 cycles/day x ~20k promoted = ~9.6M/day, against the
-            # 10.1-11.5M the nightly sweep reclaimed. That sweep's own count jumped
-            # 211,262 -> 11,457,899 on the first night after the policy shipped, and RSS climb
-            # went from ~1.4 MB/min to ~19 MB/min at the run starting 11 minutes after the
-            # deploy.
-            #
-            # The replacement is the established pattern for latency-sensitive Python: keep
-            # automatic collection ON and make it cheap, instead of hand-rolling a schedule.
-            # gc.freeze() above already removes the large static caches from every scan; the
-            # missing half was never freezing but THRESHOLD — objects are promoted only by
-            # surviving a collection, so collecting far less often in gen-0 means most die by
-            # refcounting before any collection sees them. See clashcontrol/docs/PERFORMANCE_TUNING.md
-            # for the sources and the full measurement trail.
+            # The working pattern: gc.freeze() keeps the large static caches out of every scan
+            # (startup, above), and a high gen-0 threshold means most objects die by refcounting
+            # before any collection promotes them. The nightly full sweep remains a backstop.
             if CONFIG.gc_automatic:
                 # Read the interpreter defaults unconditionally: the log line below reports
                 # them either way, and binding them inside the `if` forced it to restate the

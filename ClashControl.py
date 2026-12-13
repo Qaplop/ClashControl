@@ -3112,38 +3112,11 @@ async def periodic_main() -> None:
             CACHE.lifetime_stats["cycles_completed"] = CACHE.lifetime_stats.get("cycles_completed", 0) + 1
             backoff = sleep_interval
 
-            # Memory management: evict expired clan-cache entries and recover
-            # GC pressure.  Both operations are offloaded to a thread because
-            # clear_expired() iterates 3000+ entries with datetime comparisons
-            # and gc.collect() — while normally fast — becomes CPU-heavy when
-            # tracemalloc is active (every freed object's trace is deallocated).
-            # Running them on the event loop risked starving discord.py's heartbeat.
-            #
-            # NOTE ON asyncio.to_thread() AND THE GIL: offloading to a worker
-            # thread only lets discord.py's heartbeat *task* stay scheduled while
-            # this function runs — it does NOT make gc.collect() itself non-blocking.
-            # gc.collect() is a single atomic C call: CPython does not release the
-            # GIL while it runs, so for its whole duration NO other thread (incl.
-            # the event-loop thread) can execute Python bytecode. A full gc.collect()
-            # (generation 2) walks every long-lived object in the process — which on
-            # this bot includes the entire CACHE state (clan caches, war caches,
-            # user accounts, etc., easily hundreds of thousands of objects) — and
-            # was regularly measured taking 1s+ on the server-machine CPU, effectively freezing
-            # the whole bot (including Discord command handling) for that long even
-            # though it "runs in a thread".
-            #
-            # FIX: collect only generations 0+1, not the full gen-2 sweep.
-            # aiohttp ClientResponse has __del__, so response body buffer chunks
-            # (74B × 5M+ per cycle = 361 MB) survive gen-0 GC and get promoted to
-            # gen-1 during the cycle. gc.collect(0) skips gen-1 entirely, causing
-            # those buffers to accumulate unreleased across cycles (see changelog
-            # 2026-05-xx). gc.collect(1) collects gen-0 AND gen-1 — which reclaims
-            # those buffers exactly like a full collect would — while skipping the
-            # expensive gen-2 walk of the bot's long-lived CACHE state. Python's
-            # automatic generational GC (still enabled, default thresholds — never
-            # disabled in this codebase) continues to run real gen-2 sweeps on its
-            # own schedule, so genuine long-lived reference cycles are still
-            # collected; they just aren't force-walked on every single cycle.
+            # Memory management: evict expired clan-cache entries, optionally collect, and return
+            # free arenas to the OS. Runs in a thread because clear_expired() walks thousands of
+            # entries; that keeps the heartbeat *task* schedulable but does not make a GC call
+            # non-blocking (it holds the GIL, Pitfall 16). Per-cycle collection is OFF by default,
+            # see the comment at CONFIG.gc_per_cycle_collect below.
             def _post_cycle_cleanup() -> int:
                 _t0 = time.perf_counter()
                 expired = CACHE.coc_clan_cache.clear_expired()
@@ -3154,21 +3127,12 @@ async def periodic_main() -> None:
                 clear_player_stats_cache()
                 _t1 = time.perf_counter()
                 import gc as _gc
-                # OFF by default since 2026-09-08 (tracker #0106) — this call was the leak.
-                #
-                # It was introduced 2026-09-04 as "the ONLY thing reclaiming the ~300K cyclic
-                # objects coc.py's war graph produces each cycle". It did reclaim those. What
-                # was missed is that CPython PROMOTES every survivor to the next generation on
-                # each collection: fired here at cycle end, with this cycle's war population
-                # still live, it promoted ~20k survivors per cycle into generation 2 — which,
-                # with automatic collection disabled, nothing then drained until 03:00 UTC.
-                # Confirmed by experiment on 3.14.7: once promoted, an object is invisible to
-                # every later gc.collect(1) (they free 0 in 0.0ms); only gc.collect(2) frees it.
-                #
-                # With automatic collection re-enabled and threshold0 raised (see [GC-POLICY]),
-                # CPython reclaims this on its own schedule and nothing accumulates, so this
-                # call is not merely unnecessary — running it actively re-creates the problem.
-                # Kept behind a flag purely so the old behaviour can be A/B'd without an edit.
+                # OFF by default (tracker #0106): with automatic collection enabled and a raised
+                # threshold0 ([GC-POLICY]), CPython reclaims coc.py's cyclic war garbage itself.
+                # A cycle-end gc.collect(1) runs while that cycle's wars are still live and
+                # promotes the survivors into gen-2, where only a full sweep reaches them: it
+                # re-creates the heap climb. Kept behind a flag only so the old behaviour can be
+                # A/B'd without an edit.
                 _gc_collected = -1
                 if CONFIG.gc_per_cycle_collect:
                     global _gc_deliberate

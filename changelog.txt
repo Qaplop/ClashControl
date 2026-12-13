@@ -7,6 +7,20 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-13 (8)  Build 225.
+- New check `repo_rules.py comments` (also in the pre-commit hook and CI): no comment block over
+  20 lines in shipped .py files, and a changed file may not gain comment lines with a YYYY-MM-DD
+  date (ratchet against the base commit; the 461 existing dated lines are grandfathered). New
+  check `agents-size`: AGENTS.md at most 330 lines. Tests: tests/unit/test_repo_rules_comments.py.
+- The last three comment blocks over 20 lines shortened (ClashControl.py _post_cycle_cleanup, which
+  still described the withdrawn per-cycle gc.collect(1) policy; QBdiscocmdshelper_cwl.py;
+  config.py), originals appended to clashcontrol/docs/history/CODE_COMMENT_HISTORY.md. Comment-only.
+- AGENTS.md 398 -> ~320 lines, rule numbers and substance unchanged: the Quick reference moved to
+  clashcontrol/docs/RECIPES.md (AGENTS.md keeps a "Before you add ..." trigger list), DEV machine,
+  Git Bash, editor-risk and NAS PostgreSQL notes to clashcontrol/docs/DEV_ENVIRONMENT.md, dated
+  incident detail out of the rule WHYs.
+- Tests: full suite 4157 passed.
+
 2026-12-13 (7)  Build 224.
 - Code comments: the 34 longest comment blocks (20-69 lines each, ~1,070 lines) condensed to their
   current "why" (comment-only, no behaviour change). Dated incident narratives, superseded reasoning

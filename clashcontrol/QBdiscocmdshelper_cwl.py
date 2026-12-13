@@ -2514,30 +2514,22 @@ def _detach_guild_from_shared_clan_on_deactivation_sync(
             )
 
     # Orphaned-assignment preservation (the other direction). One of THIS guild's players
-    # drag-assigned INTO the shared clan lives only in cwl_shared_clan_players, never in this
-    # guild's cwl_assignments (handle_post_cwl_enrollment_assign's shared-destination branch clears
-    # the local row). Once the clan stops being a column here, nothing would resolve that player's
-    # assignment again and they would vanish from the board. So every confirmed shared-roster player
-    # gets a local cwl_assignments row still pointing at clan_tag, the same thing a never-shared
-    # guest clan keeps for free, which the board shows as "Assigned to other Guild"
-    # (enrollmentBoard.ts). The signup half is stamped via
-    # mark_cwl_signup_as_shared_clan_guest_sync, so purge_orphaned_shared_clan_guests_sync cleans
-    # the local copy once the owning guild reassigns the player. Only local mirrors are written; the
-    # shared roster itself is never touched.
-    #
-    # Rules, all from the owner's spec:
-    # - Only source == 'admin_override' players get a NEW mirror row. Nothing is deleted for anyone
-    #   else: an Uncheck + Save is purely cosmetic for the pool (rule f,
-    #   CWL_ENROLLMENT_PLAYER_POOL_REDESIGN_PLAN.md); only the explicit Remove button
-    #   (remove_cwl_guest_clan) deletes local pool rows.
-    # - The mirror is written as assignment_source="admin_override"/locked=True, the same values a
-    #   real drag-and-drop placement has, because
-    #   _cleanup_local_pool_for_plain_clan_deactivation_sync (run by Remove right after this)
-    #   preserves only rows with exactly those values. Anything softer would be thrown away again
-    #   immediately.
-    # - A shared player who is a CURRENT member of clan_tag is skipped (members_by_tag, computed
-    #   above): they were never rightfully in this guild's pool. This is the only write path of the
-    #   mirror, and the Remove cleanup never runs on a plain Uncheck, so the check has to be here.
+    # drag-assigned INTO the shared clan lives only in cwl_shared_clan_players (the shared-destination
+    # branch of handle_post_cwl_enrollment_assign clears the local row), so once the clan stops being
+    # a column here they would vanish from the board. Each such player gets a local cwl_assignments
+    # row still pointing at clan_tag, shown as "Assigned to other Guild" (enrollmentBoard.ts); the
+    # signup is stamped via mark_cwl_signup_as_shared_clan_guest_sync so
+    # purge_orphaned_shared_clan_guests_sync cleans it up once the owning guild reassigns the player.
+    # Only local mirrors are written, never the shared roster. Rules (owner's spec):
+    # - Only source == 'admin_override' players get a NEW mirror row, and nothing is deleted: an
+    #   Uncheck + Save is cosmetic for the pool (rule f, CWL_ENROLLMENT_PLAYER_POOL_REDESIGN_PLAN.md);
+    #   only the Remove button (remove_cwl_guest_clan) deletes local pool rows.
+    # - The mirror uses assignment_source="admin_override"/locked=True, like a real drag-and-drop,
+    #   because _cleanup_local_pool_for_plain_clan_deactivation_sync (run by Remove right after
+    #   this) preserves only rows with exactly those values.
+    # - A CURRENT member of clan_tag is skipped (members_by_tag, above): never rightfully in this
+    #   guild's pool. This is the mirror's only write path and Remove's cleanup doesn't run on a
+    #   plain Uncheck, so the check has to be here.
     for shared_player in db.get_cwl_shared_clan_players_sync(shared["id"]):
         tag = shared_player["player_tag"]
         if shared_player["assigned"] and shared_player["source"] == "admin_override" and tag not in members_by_tag:

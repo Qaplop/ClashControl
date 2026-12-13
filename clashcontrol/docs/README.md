@@ -36,6 +36,8 @@ in [history/](history/), implementation plans in [plans/](../../plans/) (open) a
 | [POSTGRESQL_LESSONS.md](POSTGRESQL_LESSONS.md) | Why the bot stays on SQLite (2026-12-12 benchmark) and lessons if that ever changes |
 | [TEST_CONCEPT.md](TEST_CONCEPT.md) | Test tiers, fixtures, CI, coverage targets |
 | [COPILOT_PITFALLS_COOKBOOK.md](COPILOT_PITFALLS_COOKBOOK.md) | Detailed write-ups behind the playbook's pitfalls (incidents, examples) |
+| [RECIPES.md](RECIPES.md) | How to add common things (emoji, TH level, /setup check, guild loops, permissions) |
+| [DEV_ENVIRONMENT.md](DEV_ENVIRONMENT.md) | DEV machine and tooling quirks (hardware fault, Git Bash, editor risk, NAS PostgreSQL) |
 | [activity/README.md](../../activity/README.md) | Activity setup, deploy and PROD runbook |
 
 ## History

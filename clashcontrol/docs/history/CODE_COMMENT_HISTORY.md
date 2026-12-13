@@ -1,6 +1,6 @@
 # Code comment history
 
-Long, dated comment blocks that were condensed to their current "why" in Build 224
+Long, dated comment blocks that were condensed to their current "why" (Build 224, 225)
 (2026-12-13). The code keeps the rule; this file keeps the measurements, incident
 narratives and superseded reasoning they were derived from. Frozen record: line numbers are
 from before the condensation, and the anchor is the first code line after each block.
@@ -1316,4 +1316,125 @@ Anchor: `def _check_and_upsert_sync() -> Optional[str]:`
     # COPILOT_PITFALLS_COOKBOOK.md) — this bridge handler shares the bot's event loop with the
     # Discord gateway/interactions (see module docstring), so a sync DB call made directly here
     # would freeze the whole bot exactly like an un-wrapped Discord interaction callback would.
+```
+
+## Build 225 (2026-12-13)
+
+Blocks shortened when `repo_rules.py comments` introduced the 20-line limit. The two
+ClashControl.py blocks (`_post_cycle_cleanup`) also described the withdrawn per-cycle GC policy.
+
+### ClashControl.py:3115
+
+```python
+            # Memory management: evict expired clan-cache entries and recover
+            # GC pressure.  Both operations are offloaded to a thread because
+            # clear_expired() iterates 3000+ entries with datetime comparisons
+            # and gc.collect() — while normally fast — becomes CPU-heavy when
+            # tracemalloc is active (every freed object's trace is deallocated).
+            # Running them on the event loop risked starving discord.py's heartbeat.
+            #
+            # NOTE ON asyncio.to_thread() AND THE GIL: offloading to a worker
+            # thread only lets discord.py's heartbeat *task* stay scheduled while
+            # this function runs — it does NOT make gc.collect() itself non-blocking.
+            # gc.collect() is a single atomic C call: CPython does not release the
+            # GIL while it runs, so for its whole duration NO other thread (incl.
+            # the event-loop thread) can execute Python bytecode. A full gc.collect()
+            # (generation 2) walks every long-lived object in the process — which on
+            # this bot includes the entire CACHE state (clan caches, war caches,
+            # user accounts, etc., easily hundreds of thousands of objects) — and
+            # was regularly measured taking 1s+ on the server-machine CPU, effectively freezing
+            # the whole bot (including Discord command handling) for that long even
+            # though it "runs in a thread".
+            #
+            # FIX: collect only generations 0+1, not the full gen-2 sweep.
+            # aiohttp ClientResponse has __del__, so response body buffer chunks
+            # (74B × 5M+ per cycle = 361 MB) survive gen-0 GC and get promoted to
+            # gen-1 during the cycle. gc.collect(0) skips gen-1 entirely, causing
+            # those buffers to accumulate unreleased across cycles (see changelog
+            # 2026-05-xx). gc.collect(1) collects gen-0 AND gen-1 — which reclaims
+            # those buffers exactly like a full collect would — while skipping the
+            # expensive gen-2 walk of the bot's long-lived CACHE state. Python's
+            # automatic generational GC (still enabled, default thresholds — never
+            # disabled in this codebase) continues to run real gen-2 sweeps on its
+            # own schedule, so genuine long-lived reference cycles are still
+            # collected; they just aren't force-walked on every single cycle.
+```
+
+### ClashControl.py:3157
+
+```python
+                # OFF by default since 2026-09-08 (tracker #0106) — this call was the leak.
+                #
+                # It was introduced 2026-09-04 as "the ONLY thing reclaiming the ~300K cyclic
+                # objects coc.py's war graph produces each cycle". It did reclaim those. What
+                # was missed is that CPython PROMOTES every survivor to the next generation on
+                # each collection: fired here at cycle end, with this cycle's war population
+                # still live, it promoted ~20k survivors per cycle into generation 2 — which,
+                # with automatic collection disabled, nothing then drained until 03:00 UTC.
+                # Confirmed by experiment on 3.14.7: once promoted, an object is invisible to
+                # every later gc.collect(1) (they free 0 in 0.0ms); only gc.collect(2) frees it.
+                #
+                # With automatic collection re-enabled and threshold0 raised (see [GC-POLICY]),
+                # CPython reclaims this on its own schedule and nothing accumulates, so this
+                # call is not merely unnecessary — running it actively re-creates the problem.
+                # Kept behind a flag purely so the old behaviour can be A/B'd without an edit.
+```
+
+### clashcontrol/QBdiscocmdshelper_cwl.py:2516
+
+```python
+    # Orphaned-assignment preservation (the other direction). One of THIS guild's players
+    # drag-assigned INTO the shared clan lives only in cwl_shared_clan_players, never in this
+    # guild's cwl_assignments (handle_post_cwl_enrollment_assign's shared-destination branch clears
+    # the local row). Once the clan stops being a column here, nothing would resolve that player's
+    # assignment again and they would vanish from the board. So every confirmed shared-roster player
+    # gets a local cwl_assignments row still pointing at clan_tag, the same thing a never-shared
+    # guest clan keeps for free, which the board shows as "Assigned to other Guild"
+    # (enrollmentBoard.ts). The signup half is stamped via
+    # mark_cwl_signup_as_shared_clan_guest_sync, so purge_orphaned_shared_clan_guests_sync cleans
+    # the local copy once the owning guild reassigns the player. Only local mirrors are written; the
+    # shared roster itself is never touched.
+    #
+    # Rules, all from the owner's spec:
+    # - Only source == 'admin_override' players get a NEW mirror row. Nothing is deleted for anyone
+    #   else: an Uncheck + Save is purely cosmetic for the pool (rule f,
+    #   CWL_ENROLLMENT_PLAYER_POOL_REDESIGN_PLAN.md); only the explicit Remove button
+    #   (remove_cwl_guest_clan) deletes local pool rows.
+    # - The mirror is written as assignment_source="admin_override"/locked=True, the same values a
+    #   real drag-and-drop placement has, because
+    #   _cleanup_local_pool_for_plain_clan_deactivation_sync (run by Remove right after this)
+    #   preserves only rows with exactly those values. Anything softer would be thrown away again
+    #   immediately.
+    # - A shared player who is a CURRENT member of clan_tag is skipped (members_by_tag, computed
+    #   above): they were never rightfully in this guild's pool. This is the only write path of the
+    #   mirror, and the Remove cleanup never runs on a plain Uncheck, so the check has to be here.
+```
+
+### clashcontrol/config.py:190
+
+```python
+    # --- SQLite memory budget (tracker #0106) -----------------------------------------------
+    # Governing constraint: the server-machine's swap lives on its HDD, not on the SSD that holds
+    # the DB, so a swapped-out page costs ~10 ms to fault back while a dropped DB page costs ~100 us
+    # to re-read: never let the box need to swap.
+    #
+    # That makes the two knobs non-intuitive:
+    # - cache_size is anonymous memory SQLite malloc()s; under pressure it can only go to swap.
+    #   Dangerous: keep it modest.
+    # - mmap_size maps clean, file-backed pages the kernel simply drops and re-reads; they never
+    #   swap, and a page exists once in RAM instead of twice (SQLite cache + OS page cache). Safe:
+    #   keep it generous, but bounded to roughly the hot working set. A large, actively referenced
+    #   mapping makes file pages look hot and, at the default vm.swappiness, pushes reclaim toward
+    #   swapping the Python heap instead. Lowering vm.swappiness on the server-machine is what would
+    #   allow higher ceilings.
+    #
+    # Sizing per schema:
+    # - main (24.5 GB, 16 KB pages) carries all per-cycle writes (war_attacks: 57M rows, 7 indexes).
+    #   The interior B-tree nodes those inserts walk (~40-50 MB) are served from the mapping, so
+    #   cache_size only has to hold a batch's dirty pages.
+    # - history (35.3 GB, 4 KB pages) is outside the per-cycle write path (nightly migration plus
+    #   user-command reads), so it gets the smaller share of both budgets.
+    #
+    # Anonymous total: (32 + 8) MB x 9 connections = ~360 MB. Mapped pages are shared by all
+    # connections, so mmap does not multiply by connection count.
 ```

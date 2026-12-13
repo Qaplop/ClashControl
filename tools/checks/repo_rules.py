@@ -3,6 +3,8 @@
 
 Checks (each can be run alone with --only NAME):
   bot-build   Rule 17: a change to a shipped .py file must bump BOT_BUILD in QBcore.py.
+  comments    shipped .py files: no comment block over 20 lines, and a changed file may not
+              gain comment lines carrying a YYYY-MM-DD date (AGENTS.md, Code quality).
   infra       Rule 16: no real infrastructure names in tracked files. The patterns are NOT in
               the repo (that would leak them): one regex per line in the gitignored file
               tools/checks/infra_denylist.local.txt, or in the INFRA_DENYLIST environment
@@ -10,11 +12,13 @@ Checks (each can be run alone with --only NAME):
   row-index   Rule 14: positional row access (row[0]) in non-test code needs an inline
               "# positional-ok: <reason>" marker (explicit SELECT list, PRAGMA, param tuple).
   changelog   changelog.txt has no stray CR bytes (CRLF/LF mix) and starts with a dated entry.
+  agents-size AGENTS.md stays at or under MAX_AGENTS_LINES lines: new how-tos and narratives go to a
+              doc it links to (AGENTS.md, "Keep this file short").
   i18n-keys   every clashcontrol/translations/*.json has exactly the key set of en.json (Rule 6).
   doc-links   every relative Markdown link in tracked .md files points at an existing file
               (plans/implemented/ is exempt: frozen history).
 
-Scope of bot-build:
+Scope of bot-build and of the comments date ratchet:
   --staged         compare the index with HEAD (the pre-commit hook uses this)
   --base REF       compare REF..HEAD (CI: the push's or pull request's base commit)
   neither          compare the working tree with HEAD
@@ -24,12 +28,14 @@ Exit code 1 if any check fails.
 from __future__ import annotations
 
 import argparse
+import io
 import os
 import re
 import subprocess
 import sys
+import tokenize
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parents[2]
 DENYLIST_FILE = Path(__file__).with_name("infra_denylist.local.txt")
@@ -194,8 +200,119 @@ def check_doc_links() -> List[str]:
     return out
 
 
+# --------------------------------------------------------------------------- comments
+MAX_COMMENT_BLOCK = 20
+COMMENT_DATE_RE = re.compile(r"\b20\d{2}-\d{2}-\d{2}\b")
+COMMENTS_HINT = ("keep the current why in the code; dates, incidents and old values go to the "
+                 "changelog, a plan or clashcontrol/docs/history/ (AGENTS.md, Code quality)")
+
+
+def _comments(source: str) -> List[Tuple[int, bool, str]]:
+    """Return (line, is_full_line, text) for every comment token of a Python source.
+
+    Args:
+        source: The module's text.
+
+    Returns:
+        One tuple per comment; a file that does not tokenize yields the comments read so far.
+    """
+    out: List[Tuple[int, bool, str]] = []
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(source).readline):
+            if tok.type == tokenize.COMMENT:
+                out.append((tok.start[0], not tok.line[:tok.start[1]].strip(), tok.string))
+    except (tokenize.TokenError, SyntaxError):
+        pass
+    return out
+
+
+def _git_show(spec: str) -> Optional[str]:
+    """`git show REF:PATH` (":PATH" for the index), or None when the path doesn't exist there."""
+    proc = subprocess.run(["git", "show", spec], cwd=ROOT, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _long_comment_blocks(source: str, limit: int = MAX_COMMENT_BLOCK) -> List[Tuple[int, int]]:
+    """Return (first_line, size) of every run of consecutive full-line comments over `limit` lines.
+
+    A blank line or a code line ends a run; an inline comment after code does not count.
+    """
+    found: List[Tuple[int, int]] = []
+    start, prev, size = 0, -1, 0
+    for n, full, _ in _comments(source) + [(-1, False, "")]:
+        if full and n == prev + 1:
+            size += 1
+        else:
+            if size > limit:
+                found.append((start, size))
+            start, size = n, (1 if full else 0)
+        prev = n if full else -1
+    return found
+
+
+def _dated(source: str) -> List[Tuple[int, str]]:
+    return [(n, text) for n, _, text in _comments(source) if COMMENT_DATE_RE.search(text)]
+
+
+def check_comments(staged: bool, base: Optional[str]) -> List[str]:
+    """Comment hygiene for shipped .py files (AGENTS.md, Code quality).
+
+    1. No block of consecutive full-line comments longer than MAX_COMMENT_BLOCK lines (whole tree).
+    2. Ratchet: a changed file may not gain comment lines that carry a YYYY-MM-DD date, compared
+       with the same scope as bot-build (--staged / --base / working tree against HEAD).
+    """
+    out: List[str] = []
+    for path in tracked("*.py"):
+        if not is_shipped_py(path):
+            continue
+        source = (ROOT / path).read_text(encoding="utf-8-sig", errors="replace")
+        for start, size in _long_comment_blocks(source):
+            out.append(f"comments: {path}:{start} comment block of {size} lines "
+                       f"(limit {MAX_COMMENT_BLOCK}): {COMMENTS_HINT}")
+
+    if base and set(base) == {"0"}:
+        return out
+    if base:
+        changed = git("diff", "--name-only", "--diff-filter=AM", f"{base}..HEAD").split()
+        old_ref, new_of = base, (lambda p: _git_show(f"HEAD:{p}"))
+    elif staged:
+        changed = git("diff", "--cached", "--name-only", "--diff-filter=AM").split()
+        old_ref, new_of = "HEAD", (lambda p: _git_show(f":{p}"))
+    else:
+        changed = git("diff", "--name-only", "--diff-filter=AM", "HEAD").split()
+        old_ref, new_of = "HEAD", (lambda p: (ROOT / p).read_text(encoding="utf-8-sig", errors="replace"))
+    for path in changed:
+        if not is_shipped_py(path):
+            continue
+        new = new_of(path) or ""
+        old = _git_show(f"{old_ref}:{path}") or ""
+        new_dated, old_dated = _dated(new), _dated(old)
+        if len(new_dated) > len(old_dated):
+            old_texts = {t for _, t in old_dated}
+            lines = [str(n) for n, t in new_dated if t not in old_texts][:5]
+            out.append(f"comments: {path} gains {len(new_dated) - len(old_dated)} dated comment "
+                       f"line(s) (new: line {', '.join(lines) or '?'}): {COMMENTS_HINT}")
+    return out
+
+
+# --------------------------------------------------------------------------- agents-size
+MAX_AGENTS_LINES = 330
+
+
+def check_agents_size() -> List[str]:
+    """AGENTS.md is loaded into every session, so its length is a budget, not a style choice."""
+    n = len((ROOT / "AGENTS.md").read_text(encoding="utf-8").splitlines())
+    if n > MAX_AGENTS_LINES:
+        return [f"agents-size: AGENTS.md has {n} lines (limit {MAX_AGENTS_LINES}): move how-tos and "
+                "incident detail to a doc under clashcontrol/docs/ and link it (\"Keep this file short\")"]
+    return []
+
+
 CHECKS: Dict[str, Callable[[argparse.Namespace], List[str]]] = {
     "bot-build": lambda a: check_bot_build(a.staged, a.base),
+    "comments": lambda a: check_comments(a.staged, a.base),
+    "agents-size": lambda a: check_agents_size(),
     "infra": lambda a: check_infra(),
     "row-index": lambda a: check_row_index(),
     "changelog": lambda a: check_changelog(),

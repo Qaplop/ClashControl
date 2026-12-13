@@ -15,7 +15,7 @@ startup — there is no local validation in discord.py's builders, and no test t
 the payload shape.
 
 This is a *structural* test on purpose (same reasoning as the `row[N]` guard described
-in AGENTS.md Cardinal Rule 14): a behavioural test cannot catch
+in AGENTS.md Rule 14): a behavioural test cannot catch
 it, because the code is correct right up until someone edits a string. Walking the real
 command objects also means new commands are covered automatically, with nothing to keep
 in sync.

@@ -188,27 +188,21 @@ class BotConfig:
     history_migration_time_budget_minutes: float = 60.0
 
     # --- SQLite memory budget (tracker #0106) -----------------------------------------------
-    # Governing constraint: the server-machine's swap lives on its HDD, not on the SSD that holds
-    # the DB, so a swapped-out page costs ~10 ms to fault back while a dropped DB page costs ~100 us
-    # to re-read: never let the box need to swap.
-    #
-    # That makes the two knobs non-intuitive:
+    # Never let the server-machine swap: its swap is on the HDD, not the DB's SSD, so a swapped page
+    # costs ~10 ms to fault back against ~100 us to re-read a dropped DB page.
     # - cache_size is anonymous memory SQLite malloc()s; under pressure it can only go to swap.
     #   Dangerous: keep it modest.
-    # - mmap_size maps clean, file-backed pages the kernel simply drops and re-reads; they never
-    #   swap, and a page exists once in RAM instead of twice (SQLite cache + OS page cache). Safe:
-    #   keep it generous, but bounded to roughly the hot working set. A large, actively referenced
-    #   mapping makes file pages look hot and, at the default vm.swappiness, pushes reclaim toward
-    #   swapping the Python heap instead. Lowering vm.swappiness on the server-machine is what would
-    #   allow higher ceilings.
-    #
+    # - mmap_size maps clean, file-backed pages the kernel drops and re-reads; they never swap, and
+    #   a page sits in RAM once instead of twice (SQLite cache + OS page cache). Safe, but bounded
+    #   to roughly the hot working set: a large, busy mapping makes file pages look hot and, at the
+    #   default vm.swappiness, pushes reclaim toward swapping the Python heap. A lower swappiness on
+    #   the server-machine is what would allow higher ceilings.
     # Sizing per schema:
     # - main (24.5 GB, 16 KB pages) carries all per-cycle writes (war_attacks: 57M rows, 7 indexes).
-    #   The interior B-tree nodes those inserts walk (~40-50 MB) are served from the mapping, so
+    #   The interior B-tree nodes those inserts walk (~40-50 MB) come from the mapping, so
     #   cache_size only has to hold a batch's dirty pages.
-    # - history (35.3 GB, 4 KB pages) is outside the per-cycle write path (nightly migration plus
-    #   user-command reads), so it gets the smaller share of both budgets.
-    #
+    # - history (35.3 GB, 4 KB pages) is outside the per-cycle write path, so it gets the smaller
+    #   share of both budgets.
     # Anonymous total: (32 + 8) MB x 9 connections = ~360 MB. Mapped pages are shared by all
     # connections, so mmap does not multiply by connection count.
     db_mmap_size_mb: int = 1024              # main: hot index upper levels + recent writes

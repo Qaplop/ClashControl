@@ -493,8 +493,8 @@ See [AGENTS.md](AGENTS.md) and [CODE_STRUCTURE.md](clashcontrol/docs/CODE_STRUCT
    - Check Discord message formatting (2000 char limit)
    - Validate error handling for API failures
 
-4. **Documentation** — see [AGENTS.md](AGENTS.md) Cardinal Rules 14 (keep docs current) and
-   its Changelog Management section (how/where to log in [changelog.txt](changelog.txt)) for the full,
+4. **Documentation** — see [AGENTS.md](AGENTS.md) Rule 15 (keep docs current) and
+   its Changelog section (how/where to log in [changelog.txt](changelog.txt)) for the full,
    canonical rules — don't duplicate them here.
 
 ### Key Conventions

@@ -2843,7 +2843,7 @@ clan_group = app_commands.Group(name="clan", description=dev_mode+"Clan manageme
 # (TextChannel, Thread)) — a DM channel fails that guard. Re-assessed 2026-09-24 after the DM
 # server picker existed (#0128/#0129): picking the server isn't the blocker, the six native
 # Channel/Role/User selects are (Discord fills them from the message's own server; see
-# Pitfall 40). Kept server-only by decision; the callback answers DMs itself.
+# Pitfall 71). Kept server-only by decision; the callback answers DMs itself.
 @app_commands.guild_only()
 @app_commands.checks.cooldown(1, 10.0, key=lambda i: (i.guild_id, i.user.id))
 async def clan_management(interaction: discord.Interaction):
@@ -2864,7 +2864,7 @@ async def clan_management(interaction: discord.Interaction):
     Args:
         interaction: Discord interaction object
     """
-    # @app_commands.guild_only() above is a no-op on a subcommand (Pitfall 40), so a DM does reach
+    # @app_commands.guild_only() above is a no-op on a subcommand (Pitfall 71), so a DM does reach
     # this. Deliberately stays server-only (2026-09-24, qaplop): its Channel/Role/User selects are
     # filled by Discord from the server the message is in, which a DM doesn't have. Answer before
     # the non-ephemeral defer below, so the reply can be ephemeral and translated.
@@ -3569,7 +3569,7 @@ async def cwl_preferences(interaction: discord.Interaction) -> None:
     opens the Activity there, but without a guild, so the server is resolved here from the
     caller's linked accounts (directly for one match, via the DM server picker for several) and
     recorded in CACHE.pending_cwl_dm_guild, which the Activity fetches via GET /api/cwl/dm-guild.
-    No @app_commands.guild_only(): it's a no-op on a subcommand anyway (Pitfall 40).
+    No @app_commands.guild_only(): it's a no-op on a subcommand anyway (Pitfall 71).
 
     Must NOT defer()/send_message() before _launch_cwl_activity() — LAUNCH_ACTIVITY (type 12)
     has to be this interaction's very first response, per that function's own hard-constraint
@@ -3620,7 +3620,7 @@ async def cwl_preferences(interaction: discord.Interaction) -> None:
 
 
 @app_commands.command(name="setup", description=dev_mode+"Server admins: check ClashControl's setup on this server and what is left to do.")
-# Top-level command, so guild_only() really takes effect here (Pitfall 40) — /setup audits the
+# Top-level command, so guild_only() really takes effect here (Pitfall 71) — /setup audits the
 # server it is used in. The DM guard below is only a safety net.
 @app_commands.guild_only()
 @app_commands.checks.cooldown(1, 5.0, key=lambda i: (i.guild_id, i.user.id))

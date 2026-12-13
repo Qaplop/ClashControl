@@ -281,7 +281,7 @@ def _channel_name(guild: discord.Guild, channel_id: Any) -> str:
 
 def _clan_name(tag: str) -> str:
     from clashcontrol.cache_manager import CACHE
-    return CACHE.get_clan_name(tag, tag)  # tag as fallback, never "Unknown" (Pitfall 39)
+    return CACHE.get_clan_name(tag, tag)  # tag as fallback, never "Unknown" (Pitfall 70)
 
 
 _BASIC = "ui_components.clan_management.mode_config_label"

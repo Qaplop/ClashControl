@@ -782,7 +782,7 @@ def test_log_filters_are_attached_to_every_handler(clashcontrol_module_for_filte
 @pytest.mark.asyncio
 async def test_clan_management_in_dm_answers_server_only(mock_interaction):
     """/clan management stays server-only (2026-09-24) but a DM does reach the subcommand
-    (guild_only() is a no-op there, Pitfall 40): it must answer ephemerally and translated,
+    (guild_only() is a no-op there, Pitfall 71): it must answer ephemerally and translated,
     before the non-ephemeral defer, instead of the old hardcoded English followup."""
     mock_interaction.guild = None
     mock_interaction.guild_id = None

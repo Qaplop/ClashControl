@@ -10,6 +10,7 @@ Checks (each can be run alone with --only NAME):
   row-index   Rule 14: positional row access (row[0]) in non-test code needs an inline
               "# positional-ok: <reason>" marker (explicit SELECT list, PRAGMA, param tuple).
   changelog   changelog.txt has no stray CR bytes (CRLF/LF mix) and starts with a dated entry.
+  i18n-keys   every clashcontrol/translations/*.json has exactly the key set of en.json (Rule 6).
   doc-links   every relative Markdown link in tracked .md files points at an existing file
               (plans/implemented/ is exempt: frozen history).
 
@@ -139,6 +140,31 @@ def check_changelog() -> List[str]:
     return out
 
 
+# --------------------------------------------------------------------------- i18n-keys
+def _flat_keys(d: object, prefix: str = "") -> set[str]:
+    out: set[str] = set()
+    if isinstance(d, dict):
+        for k, v in d.items():  # type: ignore[union-attr]
+            key = f"{prefix}.{k}" if prefix else str(k)
+            out |= _flat_keys(v, key) if isinstance(v, dict) else {key}
+    return out
+
+
+def check_i18n_keys() -> List[str]:
+    import json
+    files = sorted((ROOT / "clashcontrol/translations").glob("*.json"))
+    sets = {f.name: _flat_keys(json.loads(f.read_text(encoding="utf-8"))) for f in files}
+    ref = sets.get("en.json", set())
+    out: List[str] = []
+    for name, keys in sets.items():
+        missing, extra = sorted(ref - keys), sorted(keys - ref)
+        if missing:
+            out.append(f"i18n-keys: {name} lacks {len(missing)} key(s) of en.json, e.g. {missing[:3]}")
+        if extra:
+            out.append(f"i18n-keys: {name} has {len(extra)} key(s) en.json lacks, e.g. {extra[:3]}")
+    return out
+
+
 # --------------------------------------------------------------------------- doc-links
 LINK_RE = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 FENCE_RE = re.compile(r"^(```|~~~)")
@@ -173,6 +199,7 @@ CHECKS: Dict[str, Callable[[argparse.Namespace], List[str]]] = {
     "infra": lambda a: check_infra(),
     "row-index": lambda a: check_row_index(),
     "changelog": lambda a: check_changelog(),
+    "i18n-keys": lambda a: check_i18n_keys(),
     "doc-links": lambda a: check_doc_links(),
 }
 

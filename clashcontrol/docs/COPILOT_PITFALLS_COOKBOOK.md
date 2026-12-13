@@ -3,7 +3,97 @@
 Purpose: keep short, copy-pasteable snippets for common mistakes.
 This is referenced by [AGENTS.md](../../AGENTS.md) to keep the playbook short.
 
-Note on doc links: use plain text paths only (no markdown links).
+Pitfall numbers are stable IDs cited from code and docs: never renumber; a new pitfall takes the
+next free number. Until 2026-12-13 the playbook kept its own short list with different numbers;
+its playbook-only entries became Pitfalls 70-83 here, and a duplicate "38" became 80.
+
+---
+
+## Index
+
+- **1** Select dropdown selection disappears after edit
+- **2** Multi-step workflows create message clutter
+- **3** Hardcoded English breaks i18n
+- **4** “Interaction already responded” errors
+- **5** Creating duplicate helpers
+- **6** Not passing essential context through call stacks
+- **7** Overwriting unknown keys in CACHE dicts
+- **8** Thinking indicator without followup
+- **9** Direct DB access outside db_manager (runtime)
+- **10** New DB column goes stale for up to 12 h after ALTER TABLE
+- **11** CommandTree.interaction_check used as a decorator
+- **12** Windows BSOD from excessive glob.glob() calls at startup (WdFilter.sys overload)
+- **13** sys.exit() inside an asyncio task hangs the process
+- **14** Adding Phase-1 skip logic — check BOTH `track_war_updates` AND `is_deleted`
+- **15** `bot.get_channel()` returning `None` does NOT mean the channel was deleted
+- **16** `asyncio.to_thread()` does NOT make an atomic C call non-blocking
+- **17** `_ensure_clan_exists()` / similar FK-integrity helpers called on a non-FK `clan_tag` column
+- **18** `normalize_clan_tag()` over-matches plain player names as "valid tags"
+- **19** Auditing `member_clans`/`member_families` coverage checks for family-blind bugs
+- **20** `bot.add_view()` dispatch is live before `CACHE`/DB finish loading — false "no data" reports AND real data loss
+- **21** Automatic (implicit) `gc` gen-2 sweeps — Pitfall 16's fix only covers the *explicit* call
+- **22** `ClashControl.py`'s top-level code runs TWICE in one process — `QBdiscordcmds.py` imports back from it
+- **23** RTL (Arabic/Hebrew) names in a Discord embed line scramble the WHOLE line, not just the name
+- **24** `generate_cwl_group_analysis_embeds()` (`/analyse league_group`) silently dropped wars fetched live from the CoC API
+- **25** Enabling Discord Activities breaks the next global command sync — `discord.py` has no model of the auto-created Entry Point command
+- **26** A sync DB *write* called directly inside an `async def` interaction callback can freeze the whole bot, not just that one interaction
+- **27** Adding `overflow-x: auto` to a wrapper around a `position: sticky` element can silently relocate that element's sticky containing block, hiding content behind it
+- **28** A local `from module import NAME` inside one branch of a function poisons `NAME` for the WHOLE function, even in sibling branches that never run it
+- **29** `asyncio.wait_for(timeout=...)` around an `asyncio.to_thread()` call cancels the *wait*, not the underlying thread
+- **30** A new `/api/cwl/...` bridge endpoint needs a route in TWO places, not one
+- **31** `user_players` only has rows for clans with `has_active_subscriptions` — a CWL guest clan has none
+- **32** an individually-invited guest PLAYER has none of the cross-guild conflict protection a guest CLAN gets
+- **33** a "current clan beats stale history" override, meant for a GUEST clan, also fired for the family's OWN other clan
+- **34** a Discord attachment's CDN URL is signed and expires — download it the moment you receive it, not when you're ready to use it
+- **35** two independent callers of the same "detect-then-persist" function racing on a shared in-memory list can poison it forever, not just once
+- **36** `user_players.added_at` is "last persisted", NOT "when this account was linked"
+- **37** `cwl_signups` is an enrollment-time SNAPSHOT — re-resolve its `discord_id` on read
+- **38** a persistent Discord button is a FOREIGN KEY into the DB — the row must outlive the message
+- **39** a raw Discord gateway event fires for every bot in the channel, not just the one whose message it's about — "DEV never sees a matching row" doesn't generalize from button clicks to reactions
+- **40** an unconfigured `sys.stdin`/`sys.stdout` on Windows silently mangles non-ASCII MCP traffic, and can crash the server outright on the write side
+- **41** a Discord View callback that `defer()`s (or otherwise awaits) before performing its side effect is re-entrant — a second click landing before the first finishes re-runs the action
+- **42** `interaction.followup.send(view=...)` rejects an explicit `None` — only `edit_message()`/`edit_original_response()` treat `None` as "no view"
+- **43** assuming a renamed persistent view's `custom_id`s need a dedicated repair pass — check whether the STARTUP repost is already unconditional first
+- **44** a deep-size estimator that recurses via `__dict__` silently measures nothing on a `__slots__` class — and even attribute-walking misses what a lazy library object pins
+- **45** a blanket `AsyncMock()` for `interaction.response` makes its ONE synchronous method (`is_done()`) async too — the unawaited call is always truthy and silently picks the wrong branch
+- **46** a shared "sweep every guild" helper has no per-guild scoping, so a single-guild UI handler calling it reposts every OTHER enabled guild's message too
+- **47** firing a "post/delete the anchored message now" step in the background (fire-and-forget) right before a foreground refresh of THAT SAME message races the refresh against the still-in-flight delete/repost
+- **48** chaining fallback sources with `or` breaks the moment a HIGHER-priority source's live value can legitimately BE `None` — it silently falls through to a lower-priority stale one
+- **49** a session-scoped view with NO re-entrancy guard on ANY of its state-mutating handlers can desync a Discord client badly enough to crash it — not just double-write data (Pitfall 41's usual consequence)
+- **50** a toggle's "refresh the surface that was clicked" call only ever refreshes ONE of several views rendering the same underlying data — a different, currently-open view of it goes stale with no signal that it needs a refresh at all
+- **51** Pitfall 49's "drop, don't queue" re-entrancy guard is only safe when the dropped event carries NO new information — for a handler whose event payload can differ each time (a growing multi-select), dropping loses real user input
+- **52** a plain `"\n"` added to widen the gap around a line in an embed description silently disappears — Discord trims leading/trailing whitespace-only lines from the rendered description
+- **53** one over-length slash-command string does not degrade that one field — Discord rejects the ENTIRE command tree, so the bot cannot start at all
+- **54** a "block all commands" flag copied from an operation that needs it, onto one that doesn't — the copy is invisible in review because both look like "DB work in progress"
+- **55** coc.py's Timestamp repr embeds a LIVE COUNTDOWN — never compare or key on it as if it were stable
+- **56** `await` inside a loop over a data-sized collection — each one is a full event-loop round-trip, so an O(n) loop becomes an O(n) *stall*
+- **57** a `gc.set_threshold()` call silently changes meaning across a Python upgrade — the defaults moved in 3.12 and the collector itself was replaced in 3.13
+- **58** a third-party object graph with internal back-references can NEVER be freed by refcounting — every instance waits for a stop-the-world sweep
+- **59** a verification gate is only evidence if the code can actually emit the observation — check reachability before reading silence as "not enough data yet"
+- **60** a random sample over a mixed population proves nothing per code path — stratify by path first, or you will report coverage you do not have
+- **61** before mutating an object to help the GC, prove you OWN it — a shared cache can hand you the same reference it keeps serving
+- **62** "read-only" is not a safety property for a WAL database on a network share — opening it at all is the write
+- **63** `.recover`'s clean `integrity_check` proves the B-tree is sound — it proves nothing about whether the CONTENT is correct
+- **64** `PRAGMA locking_mode=EXCLUSIVE` is a real fail-safe for one-at-a-time PROD DB access — but an expensive query held under it blocks PROD's own restart
+- **65** `QBdiscordcmds.py` has a slash command literally named `list` — the bare builtin name is shadowed for the whole file
+- **66** a `discord.ui.Label.text` over 45 characters 400s the WHOLE modal on open, even though it's already documented elsewhere
+- **67** never name a View method `_refresh` (or any other private discord.py View hook)
+- **68** post a message WITH its view — don't send it bare and add the components by a later edit
+- **69** coc.py war objects are lazy and one-shot — two threads on one object raise `generator already executing`
+- **70** a cache lookup whose default is a human-readable placeholder (`get_clan_name()` → "Unknown")
+- **71** building for the bot DM: `guild_only()` on subcommands, DM Activities, server-bound selects
+- **72** editing an ephemeral message later: interaction tokens die after 15 minutes
+- **73** a brand-new slash command looks broken until the Discord client reloads its command cache
+- **74** maintenance mode closes the DB on purpose: nothing may reopen it
+- **75** every DML statement on the async connection opens a write transaction: always commit
+- **76** `war_summary` numeric columns can hold `WAR_SUMMARY_UNKNOWN` (-1)
+- **77** `TextChannel.permissions_for(role)` strips voice-classed flags such as "Use Activities"
+- **78** a message from `interaction.followup.send(wait=True)` has no guild
+- **79** an optional SQLite extension (FTS5) depends on the interpreter's bundled SQLite
+- **80** `asyncio.StreamReaderProtocol` + `loop.connect_read_pipe(..., sys.stdin)` crashes instantly on Windows for any host that gives the child a non-overlapped stdin pipe
+- **81** deleting a tracked Discord message: NotFound is fine, anything else must skip the follow-up
+- **82** deciding "genuine row or bot placeholder" from a static `source` marker
+- **83** two logically different facts overloaded into one column
 
 ---
 
@@ -410,6 +500,10 @@ ClashControl.py `repost_playerregistration_messages()` / `cleanup_stale_ui_messa
 
 ## Pitfall 16: `asyncio.to_thread()` does NOT make an atomic C call non-blocking
 
+> **Status (2026-12-13):** the per-cycle `gc.collect(1)` fix described here was withdrawn on 2026-09-08
+> (it promoted garbage instead of freeing it). The lesson stands; the current GC policy is in
+> [PERFORMANCE_TUNING.md](PERFORMANCE_TUNING.md) § "`gc.collect(1)` per cycle is a promotion pump".
+
 Symptom: a slow C-level call (`gc.collect()`, hashlib, most C-accelerated stdlib) is wrapped in
 `asyncio.to_thread()` expecting it to stop blocking the event loop, but the bot still freezes for
 its full duration.
@@ -540,6 +634,8 @@ every coverage check MUST expand `member_families` too. Confirmed-correct refere
 implementations: `get_guild_clans_including_member_config()`, `is_player_in_member_clans()`
 (QBdiscocmdshelper.py), `guild_role_manager.sync_roles_for_user()`, `cache_manager._is_clan_tracked()`.
 
+**Guest clans:** Persisted CWL guest clans (`CACHE.get_guild_guest_clan_tags(guild_id)`, table `guild_guest_clans`) are a third source, but ONLY for member-role eligibility and subscription tracking — never for CWL family logic (`resolve_guild_member_clan_tags()`) or CoC in-game Leader/Co-Leader roles (those gate CWL admin rights).
+
 ---
 
 ## Pitfall 20: `bot.add_view()` dispatch is live before `CACHE`/DB finish loading — false "no data" reports AND real data loss
@@ -594,6 +690,10 @@ clan-member cache updates.
 ---
 
 ## Pitfall 21: Automatic (implicit) `gc` gen-2 sweeps — Pitfall 16's fix only covers the *explicit* call
+
+> **Status (2026-12-13):** the per-cycle `gc.collect(1)` fix described here was withdrawn on 2026-09-08
+> (it promoted garbage instead of freeing it). The lesson stands; the current GC policy is in
+> [PERFORMANCE_TUNING.md](PERFORMANCE_TUNING.md) § "`gc.collect(1)` per cycle is a promotion pump".
 
 Symptom (2026-08-08): an admin's `/admin` slash command got "The application did not respond" —
 Discord's interaction token expired before the bot's `defer()` call reached it. `qapbot_PROD.log`
@@ -1690,7 +1790,7 @@ ownership guard, and the upsert that wrote the stale value straight back). Then 
 too — a defended reader still leaves the bad data spreading, and the next person to add a reader
 starts from a column that looks trustworthy and isn't.
 
-## Pitfall 38: `asyncio.StreamReaderProtocol` + `loop.connect_read_pipe(..., sys.stdin)` crashes instantly on Windows for any host that gives the child a non-overlapped stdin pipe
+## Pitfall 80: `asyncio.StreamReaderProtocol` + `loop.connect_read_pipe(..., sys.stdin)` crashes instantly on Windows for any host that gives the child a non-overlapped stdin pipe
 
 **Symptom (2026-08-22, live report):** the tracker MCP server (`clashcontrol/mcp/tracker_mcp.py`,
 `.vscode/mcp.json`) never produced any tools in VS Code Copilot Chat on Windows — no error
@@ -1775,7 +1875,7 @@ verifying it actually applies to the specific event you're adding.
 bridge and DB were innocent; the text was already corrupt by the time it left the MCP server
 (`clashcontrol/mcp/tracker_mcp.py`).
 
-**Why:** `run_stdio_server()` reads with a bare `sys.stdin.readline()` (Pitfall 38's fix) and
+**Why:** `run_stdio_server()` reads with a bare `sys.stdin.readline()` (Pitfall 80's fix) and
 `_write_message()` writes with a bare `sys.stdout.write()`. Neither call sets an encoding, so on
 Windows Python falls back to `locale.getpreferredencoding(False)` — cp1252 on a typical
 dev/PROD host. The MCP client always sends UTF-8. Decoding UTF-8 bytes as cp1252 reproduces the
@@ -1783,7 +1883,7 @@ mojibake exactly (`"—"` → UTF-8 `e2 80 94` → read as cp1252 → `"Ã¢â�
 side: cp1252 cannot *encode* most of these characters at all, so a tool response containing one
 raises `UnicodeEncodeError` inside `sys.stdout.write()` instead of producing garbage — taking the
 whole server down mid-session. The calling chat client just sees the tools stop working, the same
-silent-failure mode as Pitfall 38.
+silent-failure mode as Pitfall 80.
 
 **Fix:** force UTF-8 on both streams at process startup, independent of locale —
 `sys.stdin.reconfigure(encoding="utf-8", errors="replace")` /
@@ -2176,7 +2276,7 @@ source's *legitimate* value ever be falsy (`None`, `False`, `0`, `""`)? If yes, 
 misreport "no live data" whenever the live answer legitimately IS the falsy one — use an
 explicit presence/existence check instead (a `dict.get(key, SENTINEL)`, an `is not None` on a
 lookup object, or a boolean "was this key ever set" companion). This is the same "can't tell
-false-because-unset from false-because-off" trap as Pitfall 25's shared-table-column overload,
+false-because-unset from false-because-off" trap as Pitfall 83's shared-table-column overload,
 just one level up at read-time instead of write-time.
 
 ---
@@ -2984,6 +3084,12 @@ running"); no corruption resulted, but it was an unforced, avoidable delay to re
 
 **See also:** Pitfall 62 and Pitfall 63 for the fuller incident this is a coda to.
 
+**Over SMB even an exclusive connection can fail** with `sqlite3.OperationalError: disk I/O error`:
+WAL machinery mmaps the `-shm` sidecar even to read, and SMB does not support that reliably. With
+PROD confirmed stopped (the file cannot change), open read-only as
+`sqlite3.connect(f"file:{DB}?mode=ro&immutable=1", uri=True)`: `immutable=1` skips WAL and locking
+entirely. Same precondition, same per-access confirmation (Cardinal Rule 5).
+
 ## Pitfall 65: `QBdiscordcmds.py` has a slash command literally named `list` — the bare builtin name is shadowed for the whole file
 
 **Symptom:** code anywhere in `QBdiscordcmds.py` that calls `list(...)` expecting the builtin
@@ -3123,3 +3229,113 @@ both clans of a CWL match, and Phase 1 saves each clan in its own `asyncio.to_th
 - Any NEW place that fans one coc.py war/clan object out to several threads must prime it first
   (or serialise the readers, as `process_orphaned_cwl_wars()` does with its per-war-tag lock).
 - Tests: `tests/unit/test_war_prime_lazy_properties.py` (includes a deterministic reproduction).
+
+---
+
+## Pitfall 70: a cache lookup whose default is a human-readable placeholder (`get_clan_name()` → "Unknown")
+
+*(Until 2026-12-13 this was item 39 of the playbook's short pitfall list.)*
+
+A cache lookup whose *default* is a human-readable placeholder rather than `None` → putting its result straight into user-facing text silently produces the placeholder as if it were real data. `CACHE.get_clan_name(tag)` defaults to the literal string `"Unknown"`, so a clan that isn't in `clan_name_cache` (a freshly-added guest clan, a clan only just tracked) renders as "Unknown" — and `get_clan_name(tag) or tag` does NOT save you, because `"Unknown"` is truthy. Caught by a test while building "Start CWL" (2026-08-29): the "these clans still have no start time" error named `Unknown` instead of the clan the admin had to go fix, which is worse than useless. Always pass the fallback you actually want as the default — `CACHE.get_clan_name(tag, tag)` for display text (the convention `format_clan_management_cwl_management()` already used), or `CACHE.get_clan_name(tag, None)` when the caller needs to distinguish "not resolvable" from a real name. Same shape as Pitfall 37's `or`-chaining trap, one level earlier: check what a helper's default parameter actually is before trusting its return value in a message.
+
+---
+
+## Pitfall 71: building for the bot DM: `guild_only()` on subcommands, DM Activities, server-bound selects
+
+*(Until 2026-12-13 this was item 40 of the playbook's short pitfall list.)*
+
+Building anything that runs in the bot DM (DM-capable commands, the planned tutorials of tracker #0121, Activities) → three facts, all confirmed 2026-09-24 (tracker #0118/#0128):
+  - **`@app_commands.guild_only()` does nothing on a subcommand** (discord.py ignores it; Discord only takes contexts on the top-level command/group). `/cwl preferences` carried it but was offered in DMs all along, and its callback silently returned. DM availability of a subcommand is decided by its top-level group. Every subcommand callback must handle `interaction.guild is None` itself, and `/help`'s DM markers (`_get_help_command_dm_status()`) read that flag, so a no-op flag also mislabels `/help`.
+  - **The CWL Activity CAN launch in the bot DM** (LAUNCH_ACTIVITY works there), but `discordSdk.guildId` is null. The bot has to supply the server: resolve it with `get_dm_caller_matched_guild_ids()` / the DM server picker, and let the Activity fetch it (`GET /api/cwl/dm-guild`, [plans/implemented/tracker-0128-cwl-preferences-in-dm.md](../../plans/implemented/tracker-0128-cwl-preferences-in-dm.md)). A picker's selection can itself answer with LAUNCH_ACTIVITY, since it's that interaction's first response.
+  - **The app is Discord-verified as of 2026-10-11 (qaplop)** — user-facing text may say so (e.g. the `/setup` Administrator explanation). The bullet below is the pre-verification history; its 50106 fallback stays as a harmless safety net.
+  - **Until Discord verifies the app, a DM Activity launch only works for the developer team and App Testers**; everyone else gets `403, code 50106 "You do not have access to the requested activity"` (confirmed 2026-09-24: Qaplop jr. was refused, then worked once added as App Tester; inside servers ordinary members launch fine). The app owner always passes, so an owner-only test proves nothing about regular users. Design all DM work as if the app were verified (qaplop's decision, 2026-09-24); `_launch_cwl_activity()` catches 50106 in a DM and tells the user to use the command on their server for now (`cwl.player_hub.dm_activity_unverified`, server name as a jump link). The refusal kills the interaction itself (response → `10062 Unknown interaction`, followup → `10015 Unknown Webhook` after ~17 s of retries), so that explanation goes out directly via `interaction.user.send()`.
+  - **Picking the server is solved; server-bound components are not.** Discord fills the native `ChannelSelect`/`RoleSelect`/`UserSelect` from the server the message lives in, and a DM has no server. A screen built on them (e.g. `/clan management`, kept server-only on 2026-09-24 for exactly this reason) can't simply move into the DM; it would need its own string-select replacements (25-option cap → paging/search). Check for these selects before promising DM support for a UI.
+  - **DEV registers its commands per guild, so no DEV slash command is reachable from a DM.** DM behavior can only be tested live on PROD. Gate an experiment on the bot admin (`check_bot_admin_only(interaction, CONFIG.server_admin)`), not on `CONFIG.is_dev_mode`, and write DM test cases for PROD.
+
+---
+
+## Pitfall 72: editing an ephemeral message later: interaction tokens die after 15 minutes
+
+*(Until 2026-12-13 this was item 41 of the playbook's short pitfall list.)*
+
+Editing an ephemeral message later (a timeout notice, a refresh after an upload, a final "submitted" text) → it can only be edited through the token of an interaction that responded ON it (`edit_original_response()`, or the `WebhookMessage` from that interaction's `followup.send()`), and every such token dies **15 minutes** after its interaction. discord.py's `View(timeout=...)` restarts on EVERY click — including one answered with a modal, which yields no token for the message — so an `on_timeout` that edits an ephemeral message can fire with every usable token already expired, and the edit fails silently (401). Keep the latest interaction that responded on the message and edit through it, and time out below 15 minutes counted from THAT interaction, not from the last click. Reference: `TrackerDraftView.touch()/expire()/_edit_draft()` in `clashcontrol/ui_tracker.py` (2026-09-25, abandoned /bug drafts).
+
+---
+
+## Pitfall 73: a brand-new slash command looks broken until the Discord client reloads its command cache
+
+*(Until 2026-12-13 this was item 42 of the playbook's short pitfall list.)*
+
+A brand-new slash command looks broken right after the bot restart → the Discord client caches the command list. Until it refreshes (**Ctrl+R** / restart Discord), the new command's `</name:id>` mention renders as plain, non-clickable text in `/help`, and typing the command does nothing (the client never sends it to the bot, so there's nothing in the bot log). Check the log's `[SETUP_HOOK] Remembered N command ids` line and reload the client before debugging code (2026-09-25, `/about`, tracker #0136).
+
+---
+
+## Pitfall 74: maintenance mode closes the DB on purpose: nothing may reopen it
+
+*(Until 2026-12-13 this was item 43 of the playbook's short pitfall list.)*
+
+Maintenance mode (`/admin Maintenance Start`) closes the DB on purpose so `data/` can be copied — **nothing may reopen it**. `_ensure_connection()` (async) and `_sync_conn()`'s pool-less fallback both raise `DatabaseMaintenanceError` (a `RuntimeError` subclass) while `QBcore.maintenance_mode` is set; any new way of opening the DB must check it too. Until 2026-09-26 the sync fallback silently reopened `clashcontrol.db` + history (and recreated `-wal`/`-shm`) on any bridge/Activity request during maintenance. The web bridge answers every endpoint except `/api/health` with `503 {"error": "maintenance"}` (`_maintenance_middleware`), so the tracker MCP is unavailable during maintenance by design. The same `DatabaseMaintenanceError` is raised by `_ensure_connection()` during **nightly** DB maintenance (`QBcore.db_maintenance_mode`), which also closes the async connection and holds an EXCLUSIVE lock (WAL checkpoint, VACUUM only when due, REINDEX only on request since tracker #0155, ANALYZE): a background task that touches the DB must catch it and retry later, never log it as an error (tracker #0149).
+
+---
+
+## Pitfall 75: every DML statement on the async connection opens a write transaction: always commit
+
+*(Until 2026-12-13 this was item 44 of the playbook's short pitfall list.)*
+
+On the async connection (`self._conn`), **every** DML statement opens a write transaction — a `DELETE`/`UPDATE` that matches 0 rows included (default isolation level). Always end it: `commit()` unconditionally (plus `rollback()` on error), never `if rows_changed: commit()`. A transaction left open holds the DB write lock, and every sync writer after it (`_sync_conn()`, separate connections) waits out `busy_timeout` and fails with "database is locked". Confirmed 2026-09-26: nightly Step 0.6 `purge_expired_cwl_events()` did exactly this and broke Steps 0.7/0.8 on every run where it had nothing to purge.
+
+---
+
+## Pitfall 76: `war_summary` numeric columns can hold `WAR_SUMMARY_UNKNOWN` (-1)
+
+*(Until 2026-12-13 this was item 45 of the playbook's short pitfall list.)*
+
+`war_summary` numeric columns can hold **`WAR_SUMMARY_UNKNOWN` (-1) = "data not available"** (`clashcontrol/constants.py`): the 317 reconstructed legacy wars (2025-07-26 to 2026-01) store -1 in `clan_stars`, `clan_destruction`, `opp_destruction`, `opp_attacks_used` (and `opponent_stars` for the bot's first week), with `result = ''`. Any new reader must treat `< 0` as unknown: SQL aggregates use `SUM(CASE WHEN col >= 0 THEN col ELSE 0 END)` — a bare `SUM(col)` fails `tests/unit/test_war_summary_unknown.py` —, display it as `?`, and never derive a result from it (`classify_war_result()` returns `❔ Unknown`). 📖 [DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md) § war_summary: reconstructed legacy rows.
+
+---
+
+## Pitfall 77: `TextChannel.permissions_for(role)` strips voice-classed flags such as "Use Activities"
+
+*(Until 2026-12-13 this was item 46 of the playbook's short pitfall list.)*
+
+Checking a ROLE's permission in a text channel with discord.py (`channel.permissions_for(role)`) → `TextChannel.permissions_for()` clears every permission in `Permissions.voice()`, and discord.py still files **"Use Activities"** (`use_embedded_activities`) there — so it always reads False in a text channel, although Discord offers and honours it there (Activities launched from a button, e.g. "Your CWL Preferences"). Confirmed on the STAY server 2026-10-11: /setup warned that members couldn't open the Activity while all four CoC roles had the permission. Use `config_audit._channel_permissions(channel, role)` (base `GuildChannel.permissions_for`, before the voice strip; threads via their parent). Same trap for any other voice-classed flag you might check on a text channel.
+
+---
+
+## Pitfall 78: a message from `interaction.followup.send(wait=True)` has no guild
+
+*(Until 2026-12-13 this was item 47 of the playbook's short pitfall list.)*
+
+A message from `interaction.followup.send(..., wait=True)` has **no guild**: the follow-up webhook is partial, so discord.py builds the message on a `PartialMessageable` without `guild_id` and `message.guild` is `None` (`original_response()` is fine). A view that later rebuilds itself from `sent_message.guild` then silently loses everything guild-specific. Confirmed 2026-10-11 (tracker #0153): /setup's "Open settings" CWL panel lost its season select and every button on Refresh, and its labels fell back to English. Set `message.guild = guild` right after sending, as `ui_config_audit.open_settings_panel()` does.
+
+---
+
+## Pitfall 79: an optional SQLite extension (FTS5) depends on the interpreter's bundled SQLite
+
+*(Until 2026-12-13 this was item 49 of the playbook's short pitfall list.)*
+
+A feature that needs an optional SQLite extension (FTS5 + trigram for `player_name_fts`) depends on the interpreter's bundled SQLite, which a Python/package update can swap without any repo change — and `CREATE VIRTUAL TABLE IF NOT EXISTS` is a silent no-op once the table exists, so startup passes and the first write inside a war-write batch transaction fails (`no such module: fts5`), rolling the whole batch back. Confirmed PROD 2026-12-05 (NAS Python package update → SQLite 3.54.1 without FTS; Build 208-209, not a code regression). Use a real probe at startup (`probe_fts5_trigram()`), keep such an index fail-soft (never let a search-index write abort war data), and give the reader a fallback (`_fts5_available`, `instr()` scan over `player_name_search`). Check a Python with `python -c "import sqlite3;print(sqlite3.connect(':memory:').execute('select sqlite_compileoption_used(\"ENABLE_FTS5\")').fetchone())"` → must be `(1,)`. 📖 [DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md) § player_name_search / player_name_fts.
+
+---
+
+## Pitfall 81: deleting a tracked Discord message: NotFound is fine, anything else must skip the follow-up
+
+*(Until 2026-12-13 this was item 13 of the playbook's short pitfall list.)*
+
+Deleting a tracked Discord message → wrap in try/except: `except discord.NotFound: pass` (already deleted, safe to proceed), `except Exception: log and skip this item` (never let cleanup crash the calling flow) — "skip" means don't fall through to whatever comes after a confirmed delete (e.g. posting a replacement, clearing tracking); an inconclusive delete + unconditional post-after is how you get duplicate messages (Pitfall 15).
+
+---
+
+## Pitfall 82: deciding "genuine row or bot placeholder" from a static `source` marker
+
+*(Until 2026-12-13 this was item 24 of the playbook's short pitfall list.)*
+
+Deciding "is this row genuine vs. a bot-written placeholder" from a static `source` marker alone → unsafe whenever more than one write path can stamp the SAME row under different conditions at different times. Confirmed live-testing incident (2026-08-16, cross-guild shared CWL clans): a cleanup step checked `cwl_signups.source == 'guest_invite'` to decide which local rows were safe to delete on clan detach, but `auto_assign_prior_cwl_members_if_empty()` writes that same table directly with `source='auto_assigned'`/`'auto_seeded'` whenever it runs *before* a clan is detected as cross-guild shared — a clan added first as private, only later discovered to be shared, left legitimately-stale rows behind that the source check wrongly treated as genuine. Fixed by switching to a **live, authoritative** signal instead (current real-world clan membership, re-derived fresh) rather than trusting a marker written at some earlier, possibly-different point in the row's history. When a "which rows are mine to touch" decision spans multiple write paths, prefer re-deriving the answer from current live state over trusting a stored marker whose write-time conditions you can't fully enumerate.
+
+---
+
+## Pitfall 83: two logically different facts overloaded into one column
+
+*(Until 2026-12-13 this was item 25 of the playbook's short pitfall list.)*
+
+Conflating two logically-different facts about the same entity into ONE column just to avoid a second table/column → the two facts WILL eventually need to change independently, and whichever write path updates one will silently corrupt the other the moment that happens. Confirmed live-testing incident (2026-08-16, cross-guild shared CWL clans, project owner's spec, verbatim: "Confirmation status and assignment status should be treated completely separate. the one has a totally different meaning logically than the other!"): `cwl_shared_clan_players.status='confirmed'` was deliberately overloaded to mean BOTH "the player genuinely responded yes" AND "the player is placed in this clan's column" (a shared clan has no separate assignments table) — so every auto-assign/drag-and-drop placement had to force `status='confirmed'` just to achieve placement, permanently destroying whatever the player's real response actually was. Fixed by splitting into two real, independent columns (`status` vs. `assigned`) with two SEPARATE write methods, each one's SQL `UPDATE` clause structurally incapable of touching the other's column — not just "remember not to," but "cannot by construction." When a table comment says something like "no separate X needed, column Y already means both" for two things that could plausibly diverge, that's the tell to add the second column instead, even if it's more schema than seems necessary right now.

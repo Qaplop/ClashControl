@@ -7,6 +7,22 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-13 (6)  Build 223.
+- AGENTS.md rewritten (644 -> ~400 lines), rule numbers unchanged: Cardinal rules are now only the
+  safety rules (1, 2, 5, 16, 18, 19); the others are "Coding rules". Rule 15 split into 15a docs /
+  15b plans / 15c tracker items; its other bullets moved to Workflow. Rule 13 is now "relative
+  Markdown links". Rule 18 condensed (incident detail in cookbook Pitfalls 62-64). New "Automated
+  checks" section; git-add-aborts lesson added (a failed path aborts the whole `git add`).
+- One pitfall numbering: the playbook's own short list (numbered differently from the cookbook,
+  and cited both ways, e.g. "Pitfall 39" meant two things) is gone; its playbook-only entries are
+  cookbook Pitfalls 70-83, the duplicate cookbook "Pitfall 38" (stdin) is now 80, the cookbook has
+  an index, and AGENTS.md lists the most-hit pitfalls by cookbook number. Citations updated in
+  config_audit.py (70), QBdiscordcmds.py + test (71), constants.py (76), ui_config_audit.py (78) -
+  comment-only.
+- New check `repo_rules.py i18n-keys`: all translation files must have en.json's key set (replaces
+  the manual script in Rule 6).
+- Cookbook Pitfalls 16/21 marked: the per-cycle gc.collect(1) they describe was withdrawn 2026-09-08.
+
 2026-12-13 (5)  Build 222.
 - Docs restructure (comment-only changes in .py/.ts files; no behaviour change):
   - The playbook moved from .github/copilot-instructions.md to AGENTS.md (cross-tool convention);

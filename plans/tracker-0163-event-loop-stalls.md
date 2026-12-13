@@ -381,3 +381,18 @@ the `[ROLE-SYNC]` correlation should disappear. If 1-2 s NON-GC stalls remain, l
   night) stay open.
 * The 22.7 s stall of 2026-12-08 has not recurred; no explanation yet.
 * RSS 2.2 GB at 08:31 (`[CYCLE-END]`); the earlier 1.6 -> 3.5 GB growth needs a longer window.
+
+### 6.7 Finding B fix validated on PROD (2026-12-13 evening)
+
+PROD Build 225 (contains the Build 218 fix), 12:23:55-19:26:58, 7.0 h without a restart:
+
+* **0 NON-GC stalls >= 1 s** (Build 217: ~10/h). NON-GC stalls of 0.5-1 s: 63 (~9/h, Build 217 ~20/h).
+  Test case 563 passed. `[USER-ACCOUNTS-UPDATE]` still active (26 departed, 8 newly tracked), 0 ERROR.
+* Finding A unchanged: 69 GC stalls, 5 of them >= 3 s, all automatic gen-2, one every ~1.5 h
+  (13:40 6.8 s, 15:10 5.9 s, 16:21 7.2 s, 17:46 5.7 s, 19:06 6.1 s). F2/F3 decision after tonight's
+  second census (test case 562).
+* Test case 561: the stack format is confirmed (one sample, 12-13 03:02:58), but 3 NON-GC stalls of
+  2.00-2.06 s got no sample. The sampler polls every 250 ms against a 2.0 s heartbeat age, so a stall
+  that ends just past 2 s can fall between two polls. Left open for the owner (accept, or reword the
+  case to stalls of 2.5 s or more); with Finding B fixed, new NON-GC samples are unlikely.
+

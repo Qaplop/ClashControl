@@ -1,0 +1,2 @@
+# Git hooks run under sh: a CRLF shebang breaks them, whatever core.autocrlf says.
+.githooks/* text eol=lf

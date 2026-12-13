@@ -550,14 +550,13 @@ faster. Lesson on top of the lesson: `asyncio.to_thread()` fixes the *event-loop
 problem, but moving slow work off the loop doesn't make it fast — if a per-row operation inside
 a `to_thread()`-wrapped loop can instead be one bulk SQL query, prefer the query.
 
-Diagnostic tool: `clashcontrol/scripts/log_time_gaps.py --log data/logs/clashcontrol.log --top N` finds the
-biggest gaps between consecutive timestamped log lines — the fastest way to find blocking/slow
-segments in the update cycle. On Windows, pipe through
-`$env:PYTHONIOENCODING="utf-8"; ... | Out-File -Encoding utf8` (emoji in log lines crash the
-default cp1252 console encoding otherwise). Exclude "Sleeping for" and nightly-maintenance
-(DB-MAINT/REINDEX/VACUUM) lines as expected noise. A large `--top` (300-400) that shows the SAME
-gap recurring on every cycle is the signal of a systemic blocking issue, vs. a one-off external
-`[COC-API-SLOW]` response (not our bug).
+Diagnostic tool: `clashcontrol/scripts/log_time_gaps.py --in-cycle --top N` finds the biggest
+gaps between consecutive timestamped log lines inside update cycles (the inter-cycle sleep is
+skipped) — the fastest way to find blocking/slow segments in the update cycle. Event-loop stalls
+themselves are logged directly by `[LOOP-LAG]`/`[LOOP-STALL]`; a gap is any slow step, blocking
+or not. `--in-cycle --group --group-by to` ranks steps by total time across cycles: a gap that
+recurs on every cycle is a systemic cost, vs. a one-off external `[COC-API-SLOW]` response (not
+our bug). Without `--in-cycle`, nightly maintenance (DB-MAINT/REINDEX/VACUUM) gaps are expected.
 
 ---
 

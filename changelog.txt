@@ -7,6 +7,16 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-13 (10)  Build 227.
+- log_time_gaps.py made usable again (backlog item): its top gaps were all the planned inter-cycle
+  sleep. Gaps from the "Sleeping for" line and into [CYCLE-START] are now skipped (--include-sleep
+  keeps them); new --in-cycle (only gaps inside update cycles), --group/--group-by from|to (rank
+  recurring slow steps by total time), --log accepts several files; snippet no longer cuts
+  [WARNING] lines. Docs: CLAN_AND_WAR_CYCLE_ARCHITECTURE.md, cookbook Pitfall 16. First findings
+  are input for tracker #0164.
+- Files: clashcontrol/scripts/log_time_gaps.py, tests/unit/test_log_time_gaps.py (new, 13 tests),
+  QBcore.py, backlog.txt. Full suite: 4189 passed.
+
 2026-12-13 (9)  Build 226.
 - Tracker #0166: the UNASSIGNED pool (~8.3k user_players rows) is no longer rewritten whole for a
   single changed player. New db_manager.upsert_user_players / delete_user_players and CACHE

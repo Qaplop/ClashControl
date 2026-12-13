@@ -402,10 +402,10 @@ login.
 
 ## Performance Investigation (2026-07-11)
 
-**Tooling**: [clashcontrol/scripts/log_time_gaps.py](../scripts/log_time_gaps.py) is functional but
-only accepts ONE log file at a time (no multi-file/rotated-log aggregation) and its top-N gaps
-are dominated by the intentional inter-cycle `Sleeping for Ns` pauses — filter those out
-(`FROM: ... Sleeping for`) to see real in-cycle stalls.
+**Tooling**: [clashcontrol/scripts/log_time_gaps.py](../scripts/log_time_gaps.py) finds the longest
+silent stretches between log lines. `--in-cycle` limits it to update cycles (the inter-cycle
+sleep is skipped by default), `--group --group-by to` ranks recurring slow steps by total time,
+and `--log` takes several (rotated) files. See Pitfall 16 in the cookbook.
 
 **Root causes found (confirmed via data/logs/qapbot.log 2026-07-11)**:
 1. **Nightly full VACUUM took 2688s (44.8 min)** on the 33 GB `data/clashcontrol.db` (freed 2.4 GB).

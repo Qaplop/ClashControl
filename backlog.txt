@@ -29,7 +29,6 @@ Immediate next steps:
   tier3_stat_calls/elapsed turn out high.
 - Wrap the war simulation in a small piece of C code to gain performance
 - Add /admin Backup Data command that mimics the ArchiveOld.bat behaviour and auto-moves excessive .\archive file numbers to .\archive_old with nightly maintenance auto-run
-- log_time_gaps.py script anwenden und weitere blocking und langläufer operationen finden
 - Should probably be family: Posting leaderboard for clan #5053A40B67
 - Use custom emojis everywhere in the code
 - Update all channel messages when guild-language is switched

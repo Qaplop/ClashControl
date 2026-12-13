@@ -10,7 +10,7 @@ did nothing. Read this before touching concurrency, throttle, or batch-size knob
 
 The server-machine is a low-power 2-core NAS-class x86 CPU (~2 GHz, no SMT, 10 GB RAM). Python's GIL means the asyncio event loop gets
 *one* of those two cores for response parsing, object construction and serialization.
-Everything else — `asyncio.to_thread` work, DSM's own services — contends for what
+Everything else — `asyncio.to_thread` work, the NAS OS's own services — contends for what
 is left.
 
 So the ceiling on Phase 1 is roughly:
@@ -351,6 +351,11 @@ from the storm fix.
 
 ## Discord unresponsiveness during cycles is gen-2 GC. All of it.
 
+> **Qualified 2026-12-13 (tracker #0163, Build 218):** true for the build-11 data below, but
+> not a law. Build 217's stall classifier found a second, NON-GC ~1-2 s per-cycle stall — a
+> linear scan of the UNASSIGNED pool in `coc_cache` — fixed in Build 218. Classify every
+> stall (§ "Stall diagnostics") before attributing it to GC.
+
 **Settled 2026-09-04 (build 11, unprofiled).** Across two cycles the `[LOOP-LAG]` watchdog
 recorded 11 stalls over 500ms. Every one of them is a gen-2 garbage collection, matching to
 within the watchdog's own 100ms probe resolution:
@@ -394,8 +399,9 @@ cycle*; a once-a-day release valve is ~24h too slow for it.
 > **Superseded in part by build 14 — read the next section too.** This step was written on the
 > premise that the garbage "cannot be designed away, so the only lever is which sweep runs
 > when." That premise was **wrong**, and the two numbers below marked *(dev)* are simulation
-> figures that PROD later falsified. Kept because the policy itself still stands and build 14
-> depends on it — but do not quote its cost figures.
+> figures that PROD later falsified. **The policy itself (`gc.disable()` + per-cycle
+> `gc.collect(1)`) was withdrawn 2026-09-08** — see § "`gc.collect(1)` per cycle is a promotion
+> pump". Kept as history only; do not quote its cost figures or re-apply the policy.
 
 coc.py's war graph is cyclic by construction (`WarClan._war`, `ClanWarMember.war`/`.clan`,
 `WarAttack.war`/`.member`), so refcounting cannot free a war *as coc.py hands it to us* —
@@ -428,6 +434,9 @@ full collect there, reasoning that no cycle work is waiting. That is wrong: the 
 during the sleep window, which is exactly when a user is most likely to be interacting with
 it. Only the nightly maintenance window is genuinely free, because `db_maintenance_mode`
 already blocks Discord commands. Relocating a stall is not the same as removing one.
+*(Caveat, 2026-12-13: `nightly_db_maintenance()` clears `db_maintenance_mode` before it
+returns, so the nightly GC sweep in `run_nightly_maintenance_routine()` actually runs with
+commands unblocked; the code comment there still claims otherwise.)*
 
 **Freezing is the wrong tool for churn.** `gc.freeze()` is excellent for the large static
 caches — it makes a full collect measurably free (0.056s -> 0.000s over 1M objects), which is
@@ -552,7 +561,7 @@ lever on Discord responsiveness**, not just on memory. (Date-gated: not before 2
 | per-cycle collect 0.018s | **2.050s** (70x) |
 | slicing cuts max pause 5.8x | **no improvement** |
 
-PROD is Linux on a Celeron with single-channel DDR3L; dev is Windows on a fast desktop.
+PROD is Linux on a low-power NAS-class CPU with single-channel memory; dev is Windows on a fast desktop.
 Allocator, memory latency and platform all differ. Object **counts** measured on dev transfer
 (155 per clan graph, 132 per war — structural). **Timings do not.** Treat a dev-measured GC
 duration as a hypothesis until PROD confirms it.
@@ -692,7 +701,7 @@ reasons `mmap` wins on a RAM-starved box:
 
 **But bound it anyway.** The old `mmap_size=8 GB` against 24.5 GB + 35.3 GB let SQLite map
 arbitrarily much of the corpus, and a large *actively-referenced* mapped set looks hot to the
-kernel — which, at DSM's default `vm.swappiness`, biases reclaim toward swapping anonymous
+kernel — which, at the NAS OS's default `vm.swappiness`, biases reclaim toward swapping anonymous
 memory (the Python heap) instead. Bounding to roughly the hot working set keeps the benefit
 without handing reclaim that excuse.
 
@@ -721,7 +730,7 @@ Neither can be set from Python — `MALLOC_ARENA_MAX` must exist in the environm
 glibc initialises (so `.env` is too late; it belongs in the launch command), and `vm.swappiness`
 is a kernel setting.
 
-1. **`vm.swappiness` (biggest single lever).** DSM's default (~60) lets the kernel swap
+1. **`vm.swappiness` (biggest single lever).** The NAS OS's default (~60) lets the kernel swap
    anonymous memory to keep file pages cached. With swap on HDD that is precisely backwards.
    Lowering it to ~1–10 tells the kernel to drop DB page cache (re-read from SSD, ~100 µs)
    rather than swap the heap (~10 ms). **If this is set, the `mmap` ceilings above can safely go

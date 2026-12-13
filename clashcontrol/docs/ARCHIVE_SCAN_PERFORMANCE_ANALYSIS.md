@@ -115,5 +115,3 @@ above, plus the periodic reconciliation safety net.
 - changelog.txt, 2026-07-18 entries (gc.collect fix, categorize-loop yield fix,
   PRE-SCAN/PHASE-1.5/PHASE-2 timing instrumentation, PHASE-2 strptime fix)
 - backlog.txt: "Monitor archive_scan cost through CWL season" item
-- Repo memory `/memories/repo/qapbot_sqlite_attach_pragma_gotcha.md` — GIL /
-  blocking-vs-non-blocking lessons from the same investigation

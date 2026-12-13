@@ -27,7 +27,7 @@ dated 2026-12-12 09:07, read-only). The 2026-09 code comments say 5,794 -> +43 %
 pool only grows.
 
 Cost of steps 4-5 alone, measured on DEV (NVMe, user_players only, no FK checks): **38-46 ms per full
-rewrite vs 1.9 ms for a single-row upsert**. PROD (Celeron + NAS storage) is several times slower, and
+rewrite vs 1.9 ms for a single-row upsert**. PROD (server-machine CPU + NAS storage) is several times slower, and
 each rewrite holds the single SQLite write lock that war finalisation also needs.
 
 Side effects of the delete + re-insert today: every pool row gets a new `id` (AUTOINCREMENT grows by ~8.3k

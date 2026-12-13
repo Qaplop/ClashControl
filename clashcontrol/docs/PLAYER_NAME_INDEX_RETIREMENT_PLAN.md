@@ -1,5 +1,7 @@
 # Retire `CACHE.player_name_index` (in-memory player-name cache)
 
+**Status:** IMPLEMENTED (all 7 steps done 2026-08-18; `CACHE.player_name_index` no longer exists).
+
 Implementation plan for fully retiring `CACHE.player_name_index` — the multi-million-entry
 in-memory `Dict[str, Tuple[str, str]]` built at startup and scanned on every `/whois` name search
 — now that its SQLite/FTS5 replacement (`CWL_PROD_PERFORMANCE_FIX_PLAN.md` P2 Step 11) has run

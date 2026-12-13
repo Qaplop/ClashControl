@@ -3,7 +3,17 @@
 This file is intentionally short and high-signal so Copilot can reliably apply it.
 Deep dives and long examples live in the docs referenced below.
 
-Token budget note (cl100k_base): keep this file ~≤3000 tokens.
+Keep this file short and high-signal: rules and one-paragraph reasons here, incident write-ups and
+long examples in `../clashcontrol/docs/`. It has long outgrown its original ~3000-token budget —
+when adding, prefer tightening an existing bullet over appending a new one.
+
+**This repo is the only project memory.** Rules, conventions, and lessons that should outlive a
+session go into this file or `../clashcontrol/docs/*.md` (open plans: `../plans/`), never into a
+tool's private memory (Claude Code's `~/.claude/.../memory`, Copilot memories, etc.) — those are
+invisible to every other tool and machine (project owner, 2026-12-13). Apply each rule's stated
+scope **literally**: don't narrow it by your own reading of its rationale; if unsure whether a case
+is in scope, ask (2026-09-06: a `BOT_BUILD` bump skipped for an MCP-server file because "it never
+runs on the bot host" — Rule 17 says the whole `clashcontrol` package).
 
 ---
 
@@ -50,6 +60,12 @@ Token budget note (cl100k_base): keep this file ~≤3000 tokens.
   when PROD is confirmed stopped). That a mechanism cannot corrupt anything is never, by itself,
   authorization to use it — this rule (explicit confirmation, every time) still applies on top
   of it, unconditionally. Do not read Rule 18 as carving out an exception to this rule.
+- The gate covers **every** path that resolves to the NAS, including a Windows drive letter mapped
+  to it and folders that look like scratch space (a `Temp` folder on that drive is still PROD
+  storage). The real drive letter is in the gitignored local notes
+  (`../clashcontrol/docs/POSTGRESQL_NAS.md` § Verified facts). Stage large extractions/copies on a
+  local disk (check free space first), never on the NAS (2026-08-14: ~9 GB written to a NAS temp
+  folder during a recovery without asking).
 - DON'T: Hardcode machine-specific absolute paths.
 - WHY: Avoid corrupting prod data.
 📖 Details: ../README.md § Deployment Locations
@@ -262,7 +278,7 @@ filesystem". A client on the Windows box and the bot process on the NAS therefor
 index. It is not a read-only *file* operation.
 
 **This is not theoretical — it happened on 2026-09-05.** Read-only analysis queries were run
-against `\NAS_DS218\satashare\QapBot\data\qapbot.db` over SMB while PROD was live. PROD stopped
+against `<PROD_SSD_UNC>\data\qapbot.db` (today `clashcontrol.db`) over SMB while PROD was live. PROD stopped
 silently after its 12:28:30 cycle; the 1.74 GB WAL was checkpointed under the incoherent state
 and the next start died with `[DB-READ] Failed to load clans from database: database disk image
 is malformed` → `FATAL: Cannot load clan data - terminating`. Roughly 2.5 hours of war history
@@ -317,7 +333,7 @@ corruption. On a 24GB+ file over SMB this can run for minutes. Use narrow, targe
 whole-file verification is genuinely needed, run it against a **copied** local file, never
 against PROD's live one under an open exclusive lock.
 
-📖 Where: `\NAS_DS218\satashare\ClashControl\data\` (PROD — normal remote SQLite connections
+📖 Where: `<PROD_SSD_UNC>\data\` (PROD — normal remote SQLite connections
 off-limits; exclusive-mode connections only when PROD is confirmed stopped, kept short);
 `c:\python\ClashControl\data\` (synced PROD copy, always safe). See Pitfall 62 and Pitfall 63.
 
@@ -370,13 +386,58 @@ fails a test instead of quietly inheriting the print-me default. See
 - A failure that repeats every cycle and only a guild admin can fix (403 on a channel, deleted channel) → `log_throttled()` (`clashcontrol/log_throttle.py`), never a bare per-cycle `logging.error`/`warning`; `find_discord_forbidden(e)` detects a 403 behind our wrapper exceptions (tracker #0150: 310 identical ERRORs with tracebacks in 28 h). Such a line always names guild name (id), channel and the missing permission(s): `bot_permissions.describe_channel_for_log(channel, required)`; `discord_retry(..., channel=channel, required_perms=...)` does it for you and throttles per channel (qaplop, tracker #0156). Roles likewise: `guild_role_manager.assign_role_to_member()`/`remove_role_from_member()` skip a role `bot_permissions.role_assign_blocker()` says Discord will refuse (integration-managed, above the bot, no Manage Roles) and log it throttled per guild+role — a periodic role sync goes through them (2026-10-16: 292 ERRORs for the bot's own integration role picked as a member role). Inside `_sync_roles_for_user_impl()` the role systems (CoC rank, clan, member/newbie) only vote want/don't-want and the result is applied once — a role any system wants is never removed. A new role system votes the same way; applying its changes directly makes a role configured for two jobs flip every cycle (2026-10-16..19: ~2,900 role changes/day).
 - Custom emoji/icon → `BotEmojis.X` (`clashcontrol/emojis.py`), never a hardcoded `<:name:id>`. Every icon is an **application emoji** the bot owns and uploads itself: master art in `clashcontrol/icons/` (SVG for vector icons — also what the Activity bundles; raster masters as-is), one entry in `clashcontrol/icons/emoji_manifest.json`, one fallback line in `BotEmojis`, then `npm run build:emoji` in `activity/client` to generate the lossless square WebP into `clashcontrol/icons/emoji/` (commit it). The bot uploads missing ones on its next start. In a Button use `emoji=`, never the label text — a custom emoji only renders there. Tests enforce manifest/`BotEmojis` parity and the WebP format. 📖 ../plans/implemented/app-emoji-migration.md
 - New Town Hall level ships → ClashControl has no per-TH data tables; TH is a plain integer end to end (DB columns, sorting, 2-wide table columns all fit). Do exactly this: bump `MAX_TH_LEVEL` (`clashcontrol/constants.py`), then add the TH emoji (master art `clashcontrol/icons/THnn.webp`, `emoji_manifest.json` entry after the previous TH, `BotEmojis.THnn` with a unicode fallback like `"🏰"`, `npm run build:emoji`) — `tests/unit/test_emojis.py` fails until all of it exists. Then read the official release notes (supercell.com blog → release-notes) for a new hero (`hero_emoji_map` in `QBdiscordcmds.py`) or changed war/CWL rules, and verify a real player of that TH on DEV (`/whois`, `/list`) before PROD. Worked example: `plans/implemented/townhall-19-support.md` (Build 209).
-- Deploy the Activity → it's TWO separately-deployed pieces that ship as one feature, both under `activity/`: the Pages client (`cd activity/client && npm run deploy:dev` / `deploy:prod`) AND the Worker server (`cd activity/server && npm run deploy:dev` / `deploy:prod`). "Deploy [the Activity] to dev/prod" means both, every time — check whether server-side code (`activity/server/src/*`) changed since its own last deploy even if the request only says "frontend"; a stale Worker missing a recently-added route fails silently in the UI ("Action failed: not found") with no build-time signal. DEV — no confirmation needed for either half. PROD — always confirm with the user first for either half; if a bug's actual fix requires a PROD deploy that hasn't been explicitly authorized yet, say so and ask — don't silently deploy without confirmation, and don't silently leave the bug unfixed either. Full runbook incl. first-time setup: ../activity/README.md
+- Deploy the Activity → it's TWO separately-deployed pieces that ship as one feature, both under `activity/`: the Pages client (`cd activity/client && npm run deploy:dev` / `deploy:prod`) AND the Worker server (`cd activity/server && npm run deploy:dev` / `deploy:prod`). "Deploy [the Activity] to dev/prod" means both, every time — check whether server-side code (`activity/server/src/*`) changed since its own last deploy even if the request only says "frontend"; a stale Worker missing a recently-added route fails silently in the UI ("Action failed: not found") with no build-time signal. DEV — no confirmation needed for either half. PROD — always confirm with the user first for either half; if a bug's actual fix requires a PROD deploy that hasn't been explicitly authorized yet, say so and ask — don't silently deploy without confirmation, and don't silently leave the bug unfixed either. Record the deploy URL wrangler prints in that change's changelog entry. Full runbook incl. first-time setup: ../activity/README.md
 
 ---
 
 ## Workflow guardrails
 
 - Prefer minimal diffs and reuse existing patterns.
+- **Deploys and PROD actions.** The project owner deploys and restarts the **Python bot** on DEV
+  and PROD themselves — never do it, never offer it, not even when a fix only takes effect after a
+  restart (2026-08-29); say that a deploy is needed and stop. Committing finished, tested work is
+  fine without asking (standing permission, 2026-08-17); push only when asked. Every other
+  PROD-affecting action (an Activity `deploy:prod`, a migration, a restart, a secret) needs the
+  owner's explicit go for **that** action: a confirmation for something earlier or narrower doesn't
+  carry over, and a bug fix that turns out to need one is not pre-authorised — say so and ask,
+  never deploy silently and never report "fixed" while it isn't live (2026-08-23).
+- **DEV's `data/` and logs are a copy of PROD**, taken by the owner's backup routine before that
+  day's PROD deploy: back up PROD → copy the backup to DEV → deploy to PROD. They are a snapshot,
+  not a live process (no "something reverted my fix"). The log's `Starting ClashControl in PROD|DEV
+  mode...` line says where a run actually happened. New features are tested on **PROD**, so a DEV
+  log without traces of a test says nothing about the test.
+- **Parallel sessions.** The owner runs several agent sessions on this working tree at once, so
+  `git status` can show changes this session never made. Don't revert or "fix" unexpected changes;
+  flag them. Stage the exact paths you changed — never `git add -A`/`git add .` on a directory
+  (2026-09-23: swept the owner's freshly added icon files into an unrelated commit) — and read the
+  staged list before committing.
+- **Several tracker items in one request** ("check #85 to #88"): don't implement them as filed.
+  Assess each first — what existing mechanism it could reuse, what the data can't support — and
+  come back with options; the owner routinely merges, redirects, or drops tickets at that point
+  (2026-08-30: three of four changed shape, one asked for data the CoC API doesn't expose). Read a
+  free-text scope answer as authoritative over a picked option label.
+- **Remove a cost before relocating it.** Before proposing to move expensive work (to the sleep
+  window, a background task, another schedule), ask why it exists at all and say which option is
+  elimination and which relocation. A relocated stall is still a stall — the bot is idle in the
+  sleep window, which is exactly when users interact with it (2026-09-04: severing coc.py's war
+  back-references beat every GC scheduling idea).
+- **Patch scripts on this Windows machine:** inside a Git Bash heredoc (`python - <<'EOF'`), even
+  quoted, backslash escapes reach Python mangled (`"\\n"` became a newline, `r"\b"` a 0x08 byte,
+  `.\run_tests.ps1` gained a carriage return) and `'''` can fail to parse. Write any script that
+  contains backslashes or triple quotes to a file and run that; after byte-level edits, scan for
+  control bytes (`b < 32 and b not in (9, 10, 13)`).
+- **DEV machine hardware.** The DEV PC has a confirmed, progressing CPU hardware fault (crash dumps
+  analysed 2026-09-12; further hardware-error events and crashes up to 2026-10-09). If a build, test
+  run, or bot process dies unexpectedly on DEV, check the Windows System log (WHEA-Logger, BugCheck
+  with a matching volmgr 162 "dump file generated") before hunting a code cause. Kernel-Power 41 /
+  EventLog 6008 alone is benign here (Fast Startup).
+- **NAS PostgreSQL (benchmark only, not used by the bot).** Real NAS details live in the gitignored
+  `../clashcontrol/docs/POSTGRESQL_NAS.md`; update it in the same turn as any new NAS/PostgreSQL
+  finding, never put passwords in it, never `git add -f` it. Its data directory is a symlink the
+  package scripts don't know about: after any PostgreSQL package or NAS OS update (or when the owner
+  mentions one, or PostgreSQL misbehaves), ask the owner to run that file's "Package upgrade
+  re-check" before anything touches PostgreSQL; if the link is gone, stop. Never copy the cluster
+  directory by file while PostgreSQL runs (backups need `pg_dump`).
 - Preserve unknown keys when updating JSON-like dict structures in CACHE (avoid data loss).
 - Multi-step UI flows: prefer editing an existing message; avoid leaving behind many ephemeral messages.
 - One-off PROD data fixes that need heavy DB reads (scans over `war_attacks`/`war_summary`, both DBs): split them into a `generate` step that runs read-only against the synced PROD copy on DEV and writes a plain text/TSV file, and an `apply` step that PROD runs from that file — idempotent, explicit columns, PK-keyed writes only, dry run by default, run ON the DB machine (Cardinal Rule 18). This keeps the expensive work off PROD entirely (project owner's preference, 2026-09-26; used for the `clans.created_at` and legacy `war_summary` backfills). Test the apply on DEV first; delete script + data file afterwards (Rule 15).
@@ -402,12 +463,12 @@ All pitfalls: short snippets + details in ../clashcontrol/docs/COPILOT_PITFALLS_
 12) Phase-1 skip logic — always preserve BOTH guards in order: `track_war_updates=False → skip`, then `is_deleted=True → skip`. A subscribed clan can have `track_war_updates=True` and `is_deleted=True` simultaneously (Supercell can delete any clan).
 13) Deleting a tracked Discord message → wrap in try/except: `except discord.NotFound: pass` (already deleted, safe to proceed), `except Exception: log and skip this item` (never let cleanup crash the calling flow) — "skip" means don't fall through to whatever comes after a confirmed delete (e.g. posting a replacement, clearing tracking); an inconclusive delete + unconditional post-after is how you get duplicate messages (Pitfall 15).
 14) `bot.get_channel()` returning `None` ≠ channel deleted → it's a cache-only lookup; a miss can be a transient gap. Before purging CACHE entries, confirm via `await bot.fetch_channel(id)` and only purge on `discord.NotFound` — `Forbidden`/`HTTPException`/network errors are inconclusive. See Pitfall 15.
-15) `asyncio.to_thread()` doesn't help an atomic C call (`gc.collect()`, hashlib) — CPython only releases the GIL at bytecode boundaries, not mid-C-call. Reduce the call's scope instead (e.g. `gc.collect(1)`). A plain Python loop, by contrast, DOES get preempted — `await asyncio.sleep(0)` every N iterations works there. See Pitfall 16.
+15) `asyncio.to_thread()` doesn't help an atomic C call (`gc.collect()`, hashlib) — CPython only releases the GIL at bytecode boundaries, not mid-C-call. Reduce the call's scope or remove its need instead (today's GC policy: ../clashcontrol/docs/PERFORMANCE_TUNING.md § The policy that replaced it). A plain Python loop, by contrast, DOES get preempted — `await asyncio.sleep(0)` every N iterations works there. See Pitfall 16.
 16) FK-integrity helpers (`_ensure_clan_exists()` etc.) on a `clan_tag`-named column → check the `CREATE TABLE` for a real `FOREIGN KEY ... REFERENCES clans` first; some `clan_tag` columns (`subscriptions`, `leaderboard_messages`) deliberately hold non-clan tags (player tags, family tags) with no FK. See Pitfall 17.
 17) `normalize_clan_tag()` used as a first-resort classifier on freeform text → only prioritize it when input has an explicit leading `#`; otherwise try a name search first. See Pitfall 18.
 18) Guild-coverage checks ("is this clan covered by this guild") → must expand BOTH `member_clans` AND `member_families` (family IDs → `CACHE.clan_families`), never just the flat list. See Pitfall 19. Persisted CWL guest clans (`CACHE.get_guild_guest_clan_tags(guild_id)`, table `guild_guest_clans`) are a third source, but ONLY for member-role eligibility and subscription tracking — never for CWL family logic (`resolve_guild_member_clan_tags()`) or CoC in-game Leader/Co-Leader roles (those gate CWL admin rights).
 19) `bot.add_view()`-registered views dispatch before `CACHE`/DB finish loading → a click in that window reads empty cache AND (via `update_user_metadata`'s skeleton-create + write-through) can hard-DELETE the user's real `user_players` rows (confirmed prod data loss 2026-08-08). Three-layer fix: view `interaction_check()` gates on `QBcore.bot.fully_initialized`; `CACHE.users_loaded` blocks all user write-through pre-load; `_save_user_impl` warns on empty-players wipes. See Pitfall 20.
-20) Multi-second freezes with zero log output, followed by a burst of concurrent `[COC-API-SLOW]` lines all reporting ~the same elapsed time → that's CPython's *automatic* gen-2 GC sweep (never disabled; Pitfall 16's `gc.collect(1)` fix only scopes the bot's own *explicit* end-of-cycle call), not real API latency. Startup now registers a `[GC-AUTO]` pause logger and calls `gc.freeze()` after `CACHE.load_all()` to shrink what automatic sweeps walk. See Pitfall 21.
+20) Multi-second freezes with zero log output, followed by a burst of concurrent `[COC-API-SLOW]` lines all reporting ~the same elapsed time → that's CPython's *automatic* gen-2 GC sweep, not real API latency. Automatic collection is enabled by design (GC policy since 2026-09-08: startup `gc.freeze()`, raised thresholds, nightly full sweep; ../clashcontrol/docs/PERFORMANCE_TUNING.md). The `[LOOP-LAG]` line's `→ GC`/`→ NON-GC` suffix and `[GC-AUTO]` lines tell the two apart (tracker #0163). See Pitfall 21.
 21) Adding module-level code near the top of `ClashControl.py` that mutates a shared collection (`list.append`, `set.add`, registering a callback) → guard it by name, not identity (`if not any(getattr(cb, "__name__", None) == "my_fn" ...)`). `QBdiscordcmds.py` imports back from `ClashControl.py`, which loads the whole file a second time under the module name `"ClashControl"` (separate from the `__main__` execution) — a bare `.append()` silently ends up with two entries and double-fires. `def`/`class`/`import`/plain assignment are safe; anything that appends/registers into pre-existing shared state is not. See Pitfall 22.
 22) RTL (Arabic/Hebrew) name mixed with other fields on one Discord embed line (`rank · player · clan → stars (info)`) → Discord merges the RTL name with everything up to the next unambiguous Latin text into ONE run and mirrors that whole span, not just the name. Unicode bidi isolates (FSI/PDI) do NOT work on Discord — confirmed by live testing, don't use them. Fix needs plain LRM (U+200E) TWICE: once bracketing the name (`normalize_player_name()` already does this) AND again as a bare mark at every field-transition boundary after the name (before ` · `, before ` → `, etc.), matching the proven `vs. [LRM name LRM](url) LRM TAG` pattern. See Pitfall 23.
 23) Global command bulk sync on an app with Discord Activities enabled → enabling Activities auto-creates a global `PRIMARY_ENTRY_POINT` command that `discord.py` has zero model of. `tree.sync(guild=None)`/`tree.clear_commands(guild=None)` submit a bulk-overwrite payload that omits it, which Discord rejects outright (HTTP 400, error code 50240) instead of deleting it — this crashed PROD startup outright (uncaught exception in `setup_hook`) the first time Activities was enabled there. Use `bulk_sync_global_commands()` (`clashcontrol/discord_health.py`) instead of `tree.sync(guild=None)` for any *global* sync — it fetches existing global commands and always re-includes any Entry Point one. Guild-scoped syncs are unaffected. See Pitfall 25.
@@ -441,7 +502,7 @@ All pitfalls: short snippets + details in ../clashcontrol/docs/COPILOT_PITFALLS_
 
 42) A brand-new slash command looks broken right after the bot restart → the Discord client caches the command list. Until it refreshes (**Ctrl+R** / restart Discord), the new command's `</name:id>` mention renders as plain, non-clickable text in `/help`, and typing the command does nothing (the client never sends it to the bot, so there's nothing in the bot log). Check the log's `[SETUP_HOOK] Remembered N command ids` line and reload the client before debugging code (2026-09-25, `/about`, tracker #0136).
 
-43) Maintenance mode (`/admin Maintenance Start`) closes the DB on purpose so `data/` can be copied — **nothing may reopen it**. `_ensure_connection()` (async) and `_sync_conn()`'s pool-less fallback both raise `DatabaseMaintenanceError` (a `RuntimeError` subclass) while `QBcore.maintenance_mode` is set; any new way of opening the DB must check it too. Until 2026-09-26 the sync fallback silently reopened `clashcontrol.db` + history (and recreated `-wal`/`-shm`) on any bridge/Activity request during maintenance. The web bridge answers every endpoint except `/api/health` with `503 {"error": "maintenance"}` (`_maintenance_middleware`), so the tracker MCP is unavailable during maintenance by design. The same `DatabaseMaintenanceError` is raised by `_ensure_connection()` during **nightly** DB maintenance (`QBcore.db_maintenance_mode`), which also closes the async connection and holds an EXCLUSIVE lock (~25 min of REINDEX): a background task that touches the DB must catch it and retry later, never log it as an error (tracker #0149).
+43) Maintenance mode (`/admin Maintenance Start`) closes the DB on purpose so `data/` can be copied — **nothing may reopen it**. `_ensure_connection()` (async) and `_sync_conn()`'s pool-less fallback both raise `DatabaseMaintenanceError` (a `RuntimeError` subclass) while `QBcore.maintenance_mode` is set; any new way of opening the DB must check it too. Until 2026-09-26 the sync fallback silently reopened `clashcontrol.db` + history (and recreated `-wal`/`-shm`) on any bridge/Activity request during maintenance. The web bridge answers every endpoint except `/api/health` with `503 {"error": "maintenance"}` (`_maintenance_middleware`), so the tracker MCP is unavailable during maintenance by design. The same `DatabaseMaintenanceError` is raised by `_ensure_connection()` during **nightly** DB maintenance (`QBcore.db_maintenance_mode`), which also closes the async connection and holds an EXCLUSIVE lock (WAL checkpoint, VACUUM only when due, REINDEX only on request since tracker #0155, ANALYZE): a background task that touches the DB must catch it and retry later, never log it as an error (tracker #0149).
 
 44) On the async connection (`self._conn`), **every** DML statement opens a write transaction — a `DELETE`/`UPDATE` that matches 0 rows included (default isolation level). Always end it: `commit()` unconditionally (plus `rollback()` on error), never `if rows_changed: commit()`. A transaction left open holds the DB write lock, and every sync writer after it (`_sync_conn()`, separate connections) waits out `busy_timeout` and fails with "database is locked". Confirmed 2026-09-26: nightly Step 0.6 `purge_expired_cwl_events()` did exactly this and broke Steps 0.7/0.8 on every run where it had nothing to purge.
 
@@ -568,11 +629,11 @@ All pitfalls: short snippets + details in ../clashcontrol/docs/COPILOT_PITFALLS_
 📖 **../clashcontrol/docs/CWL_ROSTER_PLANNING_PLAN.md**: the whole CWL roster workflow (shipped) — four-phase model, `cwl_*` roster schema, permission tiers, Activity board, coordinators, retention purge  
 📖 **../clashcontrol/docs/COC_GAME_MECHANICS.md**: CWL round schedule, regular war states, passive/inactive tracking, warlog visibility  
 📖 **../clashcontrol/docs/ARCHIVE_SCAN_PERFORMANCE_ANALYSIS.md**: Archive-directory rescan cost analysis — dated investigation, revisit trigger noted inside  
-📖 **../clashcontrol/docs/PERFORMANCE_TUNING.md**: **Read before touching any update-cycle performance knob** — why the cycle is CPU-bound on the server-machine, which knobs measurably do NOTHING (fetch concurrency, throttle limit, a tracked-clan index — all tried, measured, reverted), where the real wins were, the **GC policy** (automatic collection is disabled; `release_war_object()` keeps coc.py war graphs out of the collector entirely — read before touching either), and the measurement discipline that separates real wins from apparent ones (Little's Law, `cores_busy`, matched-load comparison, and why a cProfile hotspot is a *suspect* and not a finding)  
+📖 **../clashcontrol/docs/PERFORMANCE_TUNING.md**: **Read before touching any update-cycle performance knob** — why the cycle is CPU-bound on the server-machine, which knobs measurably do NOTHING (fetch concurrency, throttle limit, a tracked-clan index — all tried, measured, reverted), where the real wins were, the **GC policy** (automatic collection enabled and made cheap: startup `gc.freeze()`, raised thresholds, nightly full sweep; `release_war_object()` keeps coc.py war graphs out of the collector — read before touching either), stall diagnostics (`[LOOP-LAG]`/`[LOOP-STALL]`/`[HEAP-CENSUS]`, tracker #0163), and the measurement discipline that separates real wins from apparent ones (Little's Law, `cores_busy`, matched-load comparison, and why a cProfile hotspot is a *suspect* and not a finding)  
 📖 **../clashcontrol/docs/TEST_CONCEPT.md**: Test tier design (smoke/integration/discord/live/e2e), fixture strategy, coverage targets, CI pipeline — see also "Run tests with" above for the one-line version  
 📖 **../clashcontrol/docs/CWL_CLAN_CONFIG_ACTIVITY_PLAN.md**: CWL Clan-Config Discord Activity — Cloudflare Pages/Workers + `clashcontrol/web_bridge.py` architecture, auth model, phase-by-phase history (see also Pitfall 25 / `../clashcontrol/docs/COPILOT_PITFALLS_COOKBOOK.md` for the Activities Entry Point command gotcha)  
 📖 **../clashcontrol/docs/DISCORD_PERMISSION_LABELS.md**: Discord permission names per language — role settings (used in bot texts) vs. authorize dialog vs. Developer Portal picker  
-📖 **../clashcontrol/docs/BUG_FEATURE_TRACKER.md**: Bug/feature tracker — `clashcontrol/ui_tracker.py` item lifecycle, `/api/tracker/*` bridge endpoints, `clashcontrol/mcp/tracker_mcp.py` MCP server, runbook (see `../BUG_FEATURE_TRACKER_PLAN.md` for the full design doc)  
+📖 **../clashcontrol/docs/BUG_FEATURE_TRACKER.md**: Bug/feature tracker — `clashcontrol/ui_tracker.py` item lifecycle, `/api/tracker/*` bridge endpoints, `clashcontrol/mcp/tracker_mcp.py` MCP server, runbook (see `../plans/implemented/BUG_FEATURE_TRACKER_PLAN.md` for the full design doc)  
 📖 **../activity/README.md**: Activity dev setup, deploy commands, PROD rollout runbook (domain, named `cloudflared` tunnel, NAS auto-start)  
 📖 **../README.md**: Installation, environment variables, commands, deployment, features  
 📖 **../backlog.txt**: Feature roadmap

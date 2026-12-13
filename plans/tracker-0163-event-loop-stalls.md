@@ -347,7 +347,7 @@ list is the whole unlinked-player pool — **8,295 of 8,647 `user_players` rows*
 2026-12-12) — so each clan cost ~50 x up to 8k comparisons with no `await` in between, and the clans
 fetched concurrently in one cycle ran back to back in one loop iteration. Measured with the real pool
 data on DEV (i9): **0.238 s for the 40 largest clans** with the linear scan vs **0.0007 s** with a tag
-index; PROD (Celeron, ~5-8x slower) -> ~1.2-1.9 s, matching the observed 1-2 s once per cycle. The pool
+index; PROD (server-machine, ~5-8x slower) -> ~1.2-1.9 s, matching the observed 1-2 s once per cycle. The pool
 only grows (5,794 rows in 2026-09), so the stall would have kept growing.
 
 **Fixed in Build 218 (2026-12-13):** a per-call, per-owner `tag -> player` index built lazily

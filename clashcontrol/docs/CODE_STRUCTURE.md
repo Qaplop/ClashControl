@@ -1425,7 +1425,7 @@ kept here only for functions not narrated elsewhere.
 │                                    # periodic_main skips next sleep when this is set
 ├── in_main_cycle (bool)             # True only while main() is executing (not during sleep)
 ├── exit_code (int)                  # Set to EXIT_CODE_MAINTENANCE (42) for restart
-├── EXIT_CODE_MAINTENANCE (int = 42) # Recognised by start.sh to trigger immediate restart
+├── EXIT_CODE_MAINTENANCE (int = 42) # Recognised by the server-machine's start script (not in the repo) to trigger immediate restart
 ├── BOT_VERSION (str)                # Semantic version string, shown in /status and startup log
 ├── nightly_maintenance_durations (deque[float], maxlen=10) # Rolling history of completed
 │                                    # run_nightly_maintenance_routine() durations (seconds), fed

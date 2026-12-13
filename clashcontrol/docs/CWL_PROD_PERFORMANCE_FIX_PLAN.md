@@ -1,9 +1,12 @@
 # CWL Management PROD Performance Fix Plan
 
+**Status:** IMPLEMENTED (all P0–P2 steps shipped 2026-08; P2 Step 11's follow-up is
+`PLAYER_NAME_INDEX_RETIREMENT_PLAN.md`, also implemented).
+
 Implementation plan for the 11 improvements (P0–P2) identified from the 2026-08-16 PROD test
 session log analysis (`.\data\log\qapbot_PROD.log`). Each step is self-contained and ordered so the plan can
 be executed top-to-bottom; P0 items fix the two observed production meltdowns, P1 items fix
-responsiveness, P2 items buy headroom on the weak PROD box (10 GB RAM, 2-core Celeron J3355).
+responsiveness, P2 items buy headroom on the weak PROD box (10 GB RAM, 2-core low-power NAS-class CPU).
 
 ---
 
@@ -474,7 +477,7 @@ Frontend: typecheck/build only (no test harness exists for the client).
    docstring ("best-effort under heavy match counts"); for /whois-style lookups this is
    irrelevant in practice (the user refines the query).
 3. Fix the docstring's "no asyncio.to_thread needed" claim: with (1)+(2) a worst-case scan is a
-   6.6M-iteration substring check without per-entry allocations (~1s on the Celeron worst case).
+   6.6M-iteration substring check without per-entry allocations (~1s on the server-machine worst case).
    Callers on the event loop should still thread it: `/whois` (`QBhelperfunctions.py`) and the
    guest search (already threaded after Step 3). Wrap the `/whois` call site in
    `asyncio.to_thread`.

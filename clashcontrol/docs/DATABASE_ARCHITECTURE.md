@@ -2301,7 +2301,6 @@ insurance, and `REINDEX` is a safe, non-destructive fix for this class of issue.
 
 **Documentation:**
 - Architecture: `clashcontrol/docs/CODE_STRUCTURE.md`
-- Migration checklist: `MIGRATION_CHECKLIST.md`
 
 ### 2026-12-07: Nightly ANALYZE skips war_attacks / war_summary (Build 215)
 - **Symptom:** nightly maintenance 14-17 min until 2026-12-05, 30-35 min on 12-06/12-07; Step 3/3 ANALYZE

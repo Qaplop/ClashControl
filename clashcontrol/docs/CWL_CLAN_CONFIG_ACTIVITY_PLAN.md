@@ -201,16 +201,16 @@ Cloudflare Registrar (DEV keeps its quick tunnel since a human restarts it by ha
 a stable hostname since nobody's watching for a changed URL after an unattended reboot).
 `cloudflared tunnel create`/`route dns` set up `bridge-prod.qapbot.uk` → `qapbot-prod-bridge` →
 `http://localhost:8789`, `BRIDGE_URL` set as a Worker secret, confirmed reachable end-to-end.
-The DSM Task Scheduler boot-up trigger for it **failed silently on the first real reboot test**
+The NAS OS Task Scheduler boot-up trigger for it **failed silently on the first real reboot test**
 (`ps aux` showed no `cloudflared` process; the Activity surfaced a bare 500 since the Worker's
 proxy fetch to a dead tunnel isn't handled as gracefully as the deliberate 501
-`bridgeNotConfigured()` case) — DSM's boot-up-triggered scripts run before `HOME` is reliably
+`bridgeNotConfigured()` case) — the NAS OS's boot-up-triggered scripts run before `HOME` is reliably
 set to `/root` and before the network is necessarily up, so `cloudflared`'s default
 `~/.cloudflared/` lookup and its initial connection attempt can both fail with no retry. Fixed
 by making the task's script explicit rather than relying on defaults: `sleep 15` (network
 readiness margin), `HOME=/root` and `--config /root/.cloudflared/config.yml` (removes any
 ambiguity about which credentials/config to use), redirecting output to
-`/var/log/cloudflared-prod-bridge.log` (DSM's own Task Scheduler "View Result" panel showed
+`/var/log/cloudflared-prod-bridge.log` (the NAS OS's own Task Scheduler "View Result" panel showed
 nothing useful without a configured output-log folder — the script logging itself sidesteps
 that entirely). Re-verified via **Action → Run** showing a clean tunnel startup and an external
 `/api/health` check succeeding. **The follow-up cold-reboot double-check happened as part of the
@@ -218,21 +218,21 @@ persistent-storage hardening below** (2026-08-10) — confirmed the timing fix s
 reboot, not just a manual re-run of the same task.
 
 **A second, related hardening pass, same day**: this NAS already has one documented incident
-where a DSM upgrade wiped everything outside `/volume1` (Entware's `/opt` install — see
+where a NAS OS upgrade wiped everything outside `/volume1` (Entware's `/opt` install — see
 `instructions.txt`; the `Entware sichern` boot task exists specifically because of it).
 `/usr/local/bin/cloudflared` and `/root/.cloudflared/` (credentials, `config.yml`) are both in
 that same at-risk category and had no equivalent protection. Fixed by mirroring Entware's own
 pattern exactly: moved both onto `/volume1/@cloudflared/` and symlinked back
 (`/usr/local/bin/cloudflared` → `/volume1/@cloudflared/bin/cloudflared`, `/root/.cloudflared` →
 `/volume1/@cloudflared/dotcloudflared`), then added the same `[ -L path ] || ln -sf ...`
-self-healing idiom to the boot script so a future DSM upgrade that wipes the symlinks gets them
+self-healing idiom to the boot script so a future NAS OS upgrade that wipes the symlinks gets them
 restored automatically on the next boot rather than requiring another manual fix. Verified live:
 killed the running tunnel process, confirmed both symlinks resolved correctly, and a fresh
 `cloudflared tunnel run` through the new paths connected cleanly. Full details and the exact
-script in `activity/README.md`'s "Survive a DSM upgrade" step.
+script in `activity/README.md`'s NAS-OS-upgrade step.
 
 This migration introduced a boot-time dependency the original script didn't have — `/volume1`
-must be mounted before the symlinks resolve to anything real, which is a documented DSM
+must be mounted before the symlinks resolve to anything real, which is a documented NAS OS
 possibility distinct from the network-readiness race the `sleep 15` was originally written for.
 **Resolved by a real reboot test (2026-08-10)**: a full NAS restart brought both the bridge and
 the tunnel up cleanly with the existing `sleep 15`, no manual intervention, verified externally
@@ -248,7 +248,7 @@ loop (2026-08-15)**: the tunnel died at `05:55 UTC` on 2026-08-14 — not a cras
 but `cloudflared`'s own autoupdate (`Autoupdate frequency ... autoupdateFreq=86400000`, on by
 default) doing exactly what it's documented to do: swap its binary, log
 `cloudflared has been updated`/`Initiating shutdown`, and exit, trusting something else to
-restart it. DSM's Task Scheduler entry from step 6 above is a **Boot-up-only** trigger, not a
+restart it. the NAS OS's Task Scheduler entry from step 6 above is a **Boot-up-only** trigger, not a
 supervised/restart-on-exit service — so nothing did, until a human noticed the Activity was
 broken and manually reran the task the next morning (`07:47 UTC` on 2026-08-15, ~26h later).
 Went unnoticed that long specifically because the bridge itself (the bot's aiohttp server on
@@ -257,9 +257,9 @@ about the bot looked wrong.
 
 Fixed by wrapping the tunnel in a restart-on-exit supervisor loop rather than running it
 directly from Task Scheduler, and pointing the same Boot-up trigger at the wrapper instead:
-`cloudflared-supervisor.sh`, kept in `/volume1/@cloudflared/` (same DSM-upgrade-protected
+`cloudflared-supervisor.sh`, kept in `/volume1/@cloudflared/` (same NAS-OS-upgrade-protected
 location as the binary/credentials from the previous step — not `/root`, which isn't guaranteed
-to survive a DSM upgrade). It re-runs step 6's exact startup sequence (symlink self-heal,
+to survive a NAS OS upgrade). It re-runs step 6's exact startup sequence (symlink self-heal,
 `sleep 15`, `HOME=/root .../cloudflared tunnel --config ... run qapbot-prod-bridge`) inside a
 `while` loop, restarting after any exit for any reason (autoupdate, crash, OOM — the loop
 doesn't distinguish). Autoupdate was deliberately left **on** rather than pinning the version

@@ -1,6 +1,10 @@
 # Tracker #0009 follow-up — stop Phase 1 retaining `coc.ClanWar` objects
 
-**Status:** IN PROGRESS — staged execution, see §10 at the bottom for stage status and gates.
+**Status (2026-12-13):** Stages 1–3 DONE (Stage 3 = payload-only, build 20; correctness verified
+by ~31,000 field comparisons with zero mismatches). Stage 4.0 DONE (build 25: `[API-CALL-MIX]`).
+**Open:** the Stage 4.1 scope decision — read `[API-CALL-MIX]` over a full CWL day on PROD
+(next CWL: 2027-01-01..10). Relevant to #0163: the league-war cache (1000 entries, ~156k
+objects) is part of the live heap every gen-2 collection walks.
 **~~Do not start before 2026-09-11~~** (superseded by §10)
 Original gate rationale kept below for the reasoning it records:
 **Do not start before 2026-09-11** — the 2026-09 CWL season runs 1st-10th September, and this
@@ -274,7 +278,7 @@ Dev-side simulation has now mispredicted PROD twice, both times optimistically:
 | per-cycle collect 0.018s | **2.050s** (70x) |
 | slicing cuts max pause 5.8x | **no improvement** |
 
-PROD is Linux on a Celeron with single-channel DDR3L; dev is Windows on a fast desktop CPU.
+PROD is Linux on a low-power NAS-class CPU with single-channel memory; dev is Windows on a fast desktop CPU.
 Allocator behaviour, memory latency and platform all differ. **Object counts** measured on dev
 are structural and do transfer (155 per clan graph, 132 per war). **Timings do not.** Before
 acting on any dev-measured GC duration, either verify it on PROD or state it as a hypothesis.
@@ -376,7 +380,7 @@ no `war_ended`, because those move to archive. Harmless for this harness (the te
 only runs for those two states), but it means the `war_ended` path is unexercised here and must
 be covered by Stage 2's gate, which already requires one `war_ended` finalisation.
 
-### Stage 2 — shadow mode on PROD — **STATUS: IMPLEMENTED (build 19), awaiting PROD data**
+### Stage 2 — shadow mode on PROD — **STATUS: COMPLETE (build 19; gate satisfied, see checkpoint below)**
 
 Implemented 2026-09-05. The payload is built and compared but is **not authoritative** — the
 coc-object result is still what gets written, so corruption is impossible by construction.
@@ -478,7 +482,7 @@ over 22,032 comparisons on CWL-dominated live data that demonstrably becomes per
 zero exceptions, DB cross-checked. Remaining work is the 4-attribute remap above, not more
 waiting.
 
-### Stage 3 — flip to payload-only — **STATUS: IMPLEMENTED (build 20), awaiting PROD data**
+### Stage 3 — flip to payload-only — **STATUS: COMPLETE (build 20; correctness verified below; the PROD GC-timing comparison was never recorded here and is superseded by the 2026-09-08 GC policy and tracker #0163)**
 
 Implemented 2026-09-05, same day as the Stage 2 checkpoint above.
 
@@ -583,7 +587,7 @@ pause is walking exactly the live objects this stage stops retaining.
 
 ## Stage 4 (proposed) — the league-war cache is where the remaining prize is
 
-**STATUS: not started. Evidence-gate first (Stage 4.0 below), then decide scope.**
+**STATUS: Stage 4.0 done (build 25); Stage 4.1 not started, waiting on a CWL day of `[API-CALL-MIX]` data.**
 
 Stage 3 removed retention for exactly one object: the `coc.ClanWar` from
 `get_current_war_from_api()`. That is the only UNCACHED, exclusively-owned war object in the
@@ -629,11 +633,11 @@ consumer also the simplest to migrate.
 a tweak. It stratifies well, though: the orphan path is both the highest volume and the
 lowest-complexity need.
 
-### Stage 4.0 — size the prize before spending anything (DONE, build 24)
+### Stage 4.0 — size the prize before spending anything (DONE, build 25)
 
 `coc_health` has tracked `cycle_calls_by_op` since it was written, but **nothing ever logged
 it** — so the actual per-cycle call mix has never been observable, and every claim about
-"`get_league_war()` dominates during CWL" was inference, not measurement. Build 24 adds an
+"`get_league_war()` dominates during CWL" was inference, not measurement. Build 25 adds an
 `[API-CALL-MIX]` line to the end-of-cycle summary.
 
 **Gate to Stage 4.1:** read `[API-CALL-MIX]` over a full CWL day on PROD. It answers the only

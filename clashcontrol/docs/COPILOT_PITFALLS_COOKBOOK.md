@@ -502,8 +502,8 @@ exclude `mode = 'whois_player'` rows (`AND mode != 'whois_player'`). General les
 is deliberately overloaded to store different tag *kinds* behind a `mode`/`type` discriminator,
 any "is this tag referenced" check MUST filter by that discriminator, not just match the tag value.
 
-One-off cleanup script for existing bad PROD rows: `clashcontrol/scripts/cleanup_orphaned_clans.py`
-(dry-run by default; candidates = `name='Unknown' AND last_checked_via_api IS NULL`).
+Existing bad PROD rows were cleaned up one-off (candidates = `name='Unknown' AND
+last_checked_via_api IS NULL`); the cleanup script was never committed to the repo.
 
 ---
 
@@ -2589,7 +2589,7 @@ to run one trivial `SELECT 1`.
   parameter (fine) or a table/pool that grows with usage (not fine). Anything in the second
   category needs a batched form.
 - Batch the reads: replace N single-row `SELECT`s with one chunked `... WHERE col IN (?,?,…)`.
-  Chunk at ≤400 — `SQLITE_MAX_VARIABLE_NUMBER` is only 999 on older builds, the Synology
+  Chunk at ≤400 — `SQLITE_MAX_VARIABLE_NUMBER` is only 999 on older builds, the server-machine's
   system SQLite among them.
 - Batch the writes: `executemany()` is one round-trip for the whole batch, and inside a
   `BEGIN` it has identical atomicity and identical rollback/retry behaviour to the per-row
@@ -2839,7 +2839,7 @@ mistake that led to the audit which found this.
 and the next start reports `database disk image is malformed`.
 
 **What happened (2026-09-05):** PROD's `clashcontrol.db` (25 GB, WAL mode, 1.74 GB WAL) was queried
-read-only over `\NAS_DS218\satashare\...` while the bot was live on the NAS, to diff DEV against
+read-only over `<PROD_SSD_UNC>\...` while the bot was live on the NAS, to diff DEV against
 PROD. WAL coordinates readers and writers through a shared-memory index (`-shm`) and byte-range
 locks; **neither works across SMB** — SQLite's docs say plainly that WAL "does not work over a
 network filesystem". The remote client and the NAS-local process held incoherent views of that

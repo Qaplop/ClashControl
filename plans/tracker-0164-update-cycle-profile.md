@@ -83,3 +83,60 @@ ranks the silent stretches by total time.
 - To check on PROD: one `[CYCLE-PHASES]` line per cycle whose total is close to the
   `[CYCLE-END]` wall time; Phase 1 CPU per clan (`[PHASE-1-CPU]`) compared at matched load
   with this baseline (27.6 ms median).
+
+## 5. Build 228 on PROD + Phase-1 profiles (2026-12-13 21:55-22:16)
+
+Four profiled cycles (`PROFILE_PHASE1`, two restarts: 2 cold, 2 warm) and two unprofiled ones
+(the second one triggered early by hand, so a partial load). 0 ERROR lines; fingerprint matches.
+
+`[CYCLE-PHASES]` works: its total equals the `[CYCLE-END]` wall time in every cycle. Per cycle
+(wall/CPU s, the six cycles): cycle-start (categorize) 5.1-8.3; phase1-fetch 11.9-32.6;
+prescan 2.3-2.6; phase3 0.7-2.3; **cwl-ended-sweep 1.3-4.2** (it is the old unexplained tail);
+raid 0.2-1.6; role-sync 0.7-1.5 wall / 0.2 CPU; **leaderboards 6.1-10.9 wall / 6.7-11.1 CPU**.
+
+Phase-1 CPU per clan: profiled 40.5-42.5 ms; unprofiled 25.6 ms (848 clans) and 26.0 ms (457
+clans), against the 27.6 ms baseline median. Two unprofiled cycles at a lower load than the
+baseline's ~1,100 clans prove nothing yet; compare at matched load in the next log.
+
+Profiles (two warm runs merged, 56 s busy event-loop time + 6 s idle `epoll`): the event loop
+accounts for all of Phase-1 CPU (profile self time ≈ `[PHASE-1-CPU]` cpu + idle wait), so
+`to_thread` work is not a hidden cost. Caller edges are unreliable (cProfile attributes
+coroutine resumes to whatever ran before), cumulative times per function are usable.
+
+| Cum s (2 runs) | Where | Note |
+|---|---|---|
+| 19.6 (35%) | `build_war_payload()` | ~1,000 wars per cycle |
+| 16.9 (30%) | of which coc.py `ClanWarMember.previous_best_opponent_attack` | O(n²) per member: `max(self.defenses, key=...)` and the key calls `best_opponent_attack` → `war.get_attack()` → `get_member()` → `correct_tag()` (a regex) once per defense |
+| 5.6 | coc.py `correct_tag` / `re.sub` (295k calls) | mostly from the line above |
+| 3.2 | `_strptime` (43k calls) | coc.py `Timestamp.time` re-parses on every access; `build_war_payload()` reads `type` twice plus `is_cwl` (each parses 2 timestamps) and `str()`s 3 Timestamps, whose `__repr__` parses twice each |
+| 3.8 | `coc_cache._schedule_role_sync_for_clan` → `clans.members_dict` (30k `Player` objects) | ~947 calls |
+| 1.6 | `_thread.lock.acquire` on the loop thread (self time) | blocking wait in one warm run (1.0 s); the caller can't be attributed from this profile |
+
+The profiler inflates high-call-count code most (41.5 vs 25.6 ms/clan), so the 30% is an upper
+bound. Offline (DEV, `bench_pbo.py`, wars with realistic `bestOpponentAttack`): 50v50 payload
+1.34 ms, of which `previous_best_opponent_attack` 0.93 ms; 30v30 0.76 / 0.47 ms.
+
+CWL-ended sweep: 5 batches × 500 groups per cycle, one `war_summary` UNION query per group still
+inside the CWL window. On 2026-12-13 the DEV copy has 5,809 unended 2026-12 groups (the window
+closes 14 days after the 1st, i.e. 2026-12-15), so the cost is **seasonal**: ~4 s per cycle
+during the first half of each month, ~0 after. A cycle comparison across 2026-12-15 must
+subtract it.
+
+## 6. Proposals (ranked, for the owner)
+
+1. **Own `previousBestOpponentAttack` from the per-side defender index** (`build_war_payload`):
+   same result as coc.py (defenses in coc's order, i.e. attack order descending; key
+   `item != best and destruction ** stars`; `max` keeps the first; empty → None), pinned by a
+   reference test against coc.py's property incl. ties. Expected: the largest Phase-1 item,
+   estimate 5-20% of Phase-1 CPU, measured by `[PHASE-1-CPU]` ms/clan. Risk low (payload parity
+   tests + new reference test).
+2. **Batch the sweep's completion query**: one `war_summary` aggregate per 500-group page
+   (`clan_tag IN (all tags)`, then split per group) instead of 500 queries. Same verdict; saves
+   most of the ~4 s per cycle in the first half of each month. Risk low-medium (the sync and
+   async twins must stay in step, docstring rule).
+3. **Read coc.py `type` once in `build_war_payload`** (`is_cwl` = `type == "cwl"`): removes ~1/3
+   of the strptime calls. The `str(Timestamp)` values stay as they are (stored format, Pitfall 55).
+   Small, very low risk.
+4. **Leaderboards (6.7-11 s CPU per cycle)**: the second-largest phase, not covered by the
+   Phase-1 profile. Needs its own measurement before any proposal.
+5. Open: the role-sync `members_dict` cost and the blocking lock wait (1.0 s in one cycle).

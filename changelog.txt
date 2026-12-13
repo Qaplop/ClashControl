@@ -1,6 +1,18 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-12-13 (4)  Build 221.
+- Added: tools/checks/repo_rules.py - mechanical checks for rules that used to rely on memory:
+  bot-build (a shipped .py change without a BOT_BUILD bump, Rule 17), infra (Rule 16 denylist; the
+  patterns live in the gitignored tools/checks/infra_denylist.local.txt and the INFRA_DENYLIST CI
+  secret, never in the repo), row-index (row[N] in non-test code needs a "# positional-ok: <reason>"
+  marker, Rule 14), changelog (stray CRs, dated top entry) and doc-links (relative Markdown links in
+  tracked .md files must resolve; plans/implemented/ exempt as frozen history).
+- Runs in the CI `checks` job and in the new pre-commit hook .githooks/pre-commit (enable per clone:
+  `git config core.hooksPath .githooks`; enabled on the DEV machine).
+- db_manager.py: the 7 legitimate positional accesses (PRAGMA table_info, one-column SELECTs, INSERT
+  parameter tuples) carry positional-ok markers. Comment-only change.
+
 2026-12-13 (3)  Build 220.
 - Fixed: _move_to_archive() turned any failure before its archive_dir assignment (the QBcsvhandling
   import, the shard lookup) into an UnboundLocalError instead of WarProcessingError; the hidden

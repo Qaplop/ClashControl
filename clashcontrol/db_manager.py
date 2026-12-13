@@ -3435,7 +3435,7 @@ class WarHistoryDB:
         was actually just added (a fresh migration, not a no-op against an already-migrated DB) —
         callers with a one-time backfill that must never re-run should gate on this."""
         cursor = await self._conn.execute(f"PRAGMA table_info({table})")
-        existing_columns = {row[1] async for row in cursor}
+        existing_columns = {row[1] async for row in cursor}  # positional-ok: PRAGMA table_info, column 1 = name
         if column not in existing_columns:
             await self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}")
             logging.info(f"[DB-MIGRATE] Added column {table}.{column}")
@@ -3489,7 +3489,7 @@ class WarHistoryDB:
         which one holds the real data.
         """
         cursor = await self._conn.execute(f"PRAGMA table_info({table})")
-        existing_columns = {row[1] async for row in cursor}
+        existing_columns = {row[1] async for row in cursor}  # positional-ok: PRAGMA table_info, column 1 = name
         if old_column not in existing_columns:
             return False
         if new_column in existing_columns:
@@ -4566,13 +4566,13 @@ class WarHistoryDB:
                 f"SELECT family_tag FROM clan_families WHERE family_tag IN ({placeholders})",
                 chunk,
             )
-            families = {row[0] for row in await cursor.fetchall()}
+            families = {row[0] for row in await cursor.fetchall()}  # positional-ok: explicit one-column SELECT
 
             cursor = await self._conn.execute(
                 f"SELECT clan_tag FROM clans WHERE clan_tag IN ({placeholders})",
                 chunk,
             )
-            present = {row[0] for row in await cursor.fetchall()}
+            present = {row[0] for row in await cursor.fetchall()}  # positional-ok: explicit one-column SELECT
 
             for clan_tag in chunk:
                 if clan_tag in families:
@@ -9235,9 +9235,9 @@ class WarHistoryDB:
                 date = str(row["Date"] or "")
             else:
                 row = cast(Tuple[Any, ...], r)
-                tag = str(row[4] or "")
-                name = str(row[3] or "")
-                date = str(row[2] or "")
+                tag = str(row[4] or "")  # positional-ok: param tuple
+                name = str(row[3] or "")  # positional-ok: param tuple
+                date = str(row[2] or "")  # positional-ok: param tuple
             existing_date = best.get(tag, ("", ""))[1]
             if date > existing_date:
                 best[tag] = (name, date)

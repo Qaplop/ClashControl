@@ -1,0 +1,10 @@
+#!/bin/sh
+# Repo rule checks before every commit (AGENTS.md, "Automated checks").
+# Enable once per clone:  git config core.hooksPath .githooks
+# Bypassing with --no-verify needs the project owner's explicit OK.
+root="$(git rev-parse --show-toplevel)"
+py="$root/venv/Scripts/python.exe"
+[ -x "$py" ] || py="$root/venv/bin/python"
+[ -x "$py" ] || py="python3"
+command -v "$py" >/dev/null 2>&1 || py="python"
+exec "$py" "$root/tools/checks/repo_rules.py" --staged

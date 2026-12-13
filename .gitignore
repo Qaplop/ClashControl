@@ -280,3 +280,6 @@ tests/cwl-qa-checklist-progress.json
 /plans/implemented/sqlite-vs-postgres-benchmark.md
 # Throwaway tooling for that benchmark (pg_profile.py, bench scripts, their tests); deleted afterwards.
 /pgbench_tools/
+
+# Rule 16 denylist for tools/checks/repo_rules.py: holds the real names, never commit it
+/tools/checks/infra_denylist.local.txt

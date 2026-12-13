@@ -28,6 +28,18 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
+      - name: Repo rules (BOT_BUILD bump, Rule 16 denylist, row[N], changelog, doc links)
+        env:
+          # Real infrastructure patterns, one per line; kept out of the repo (Rule 16).
+          INFRA_DENYLIST: ${{ secrets.INFRA_DENYLIST }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE_SHA" ]; then
+            python tools/checks/repo_rules.py --base "$BASE_SHA"
+          else
+            python tools/checks/repo_rules.py --base HEAD~1
+          fi
+
       - name: pyright + ruff (no new findings)
         run: python tools/checks/static_baseline.py
 

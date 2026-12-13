@@ -1,6 +1,7 @@
 # Tracker #0163 — Event-loop stalls: analysis and instrumentation design
 
-Status: analysis done (2026-12-12, Opus 5.5); instrumentation **not yet implemented**.
+Status: analysis done (2026-12-12, Opus 5.5); instrumentation implemented in Build 217 (commit
+`d6a486b`, sections 3-4); first PROD evidence evaluated 2026-12-13 -> **section 6**. Fixes (section 5) not started.
 Priority context: Discord command responsiveness is priority 1 for performance work.
 Implementer: follow this plan section by section; do not start the "fix candidates" (section 5)
 before the instrumentation has produced PROD evidence and the owner has agreed on a fix.
@@ -238,3 +239,130 @@ Evaluation (next session, can be Sonnet 5.5):
 
 Do not: disable automatic GC, add periodic `gc.freeze()` of transient data, or run deliberate
 full collections in the sleep window — all three were tried and reverted (see `[GC-POLICY]`).
+
+---
+
+## 6. PROD evidence after Build 217 (evaluated 2026-12-13, Opus 5.5)
+
+Window: PROD log from the Build 217 start `2026-12-12 18:10` to `2026-12-13 08:38` (~14.5 h, one
+owner-initiated restart at 08:36 via `/admin` maintenance + SIGTERM, still build 217). Instrumentation
+landed cleanly: 0 `[ERROR]` lines, sampler started at both startups, every stall line classified
+(test case 560 passed). Fridays to Mondays are raid weekends; this window is a **Saturday/Sunday**, so the
+raid-update phase was active in every cycle — re-check the role-sync numbers on a Tue-Thu (see 6.4).
+
+### 6.1 Numbers
+
+| Stall class (`[LOOP-LAG]`) | count | of those >= 2 s |
+|---|---|---|
+| GC (>= 70 % inside collections) | 111 | 9 |
+| NON-GC | 431 | 4 |
+
+`[LOOP-STALL]` records: 6 GC one-liners, 1 NON-GC stack. Gauges and census present (values in 6.3).
+
+### 6.2 Finding A: every stall of 3 s or more is an automatic gen-2 GC — and the pause grows with uptime
+
+All 9 stalls >= 2 s classified GC are `[GC-AUTO]` gen-2 collections, about one every 1.5-2 h:
+
+| time | pause | collected |
+|---|---|---|
+| 12-12 19:47 | 4.99 s | 1,394,155 |
+| 12-12 21:27 | 6.01 s | 1,307,918 |
+| 12-12 23:07 | 5.27 s | 1,043,979 |
+| 12-13 01:02 | 4.33 s | 735,628 |
+| 12-13 02:52 | 5.02 s | 895,253 |
+| 12-13 04:15 | 5.31 s | 1,020,772 (nightly GC refresh, see note) |
+| 12-13 05:45 | 6.85 s | 1,302,608 |
+| 12-13 07:11 | 8.19 s | 1,816,061 |
+| 12-13 08:31 | 8.61 s | 1,869,321 |
+
+* These are the stalls that miss Discord's 3 s ACK deadline. Their phase is whatever was running
+  (`phase1-fetch`, `war-notifications`) — the trigger is allocation volume, not one call site.
+* **`collected` is large (0.7-1.9 M objects per pass).** A gen-2 pass is not only walking a big live set;
+  it is also reclaiming ~1-2 M *cyclic garbage* objects that survived two younger generations. That garbage
+  is promoted cycle work (war objects, API payload graphs) — so F3 (less young-generation garbage that
+  reaches gen-2) and F2 (smaller live set) both apply; which dominates is the open question for the fix.
+* The pause rose from ~5 s to 8.6 s between 05:45 and 08:31 *after* the nightly refresh at 04:15 —
+  morning cycles carry more war data (more active wars: `[NOTIFY-TIMING] active_wars` went
+  3,312 at 23:07 -> 5,197 at 02:52 -> 8,353 at 08:31). Pause length tracks active-war volume.
+* Note: the 04:15 line during the nightly GC refresh is labelled `[GC-AUTO] Automatic` although it is
+  the deliberate refresh (pre-existing labelling issue, low priority). The nightly `gc.collect` pair
+  (7.4 s total) also runs after commands were already unblocked (see changelog 2026-12-12 (3)).
+
+### 6.3 Heap composition (first `[HEAP-CENSUS]`, 12-13 04:15, right after the nightly full collection)
+
+1,695,960 live unfrozen tracked objects (701,256 more are frozen from startup), census 3.50 s:
+`dict` 975,559 · `list` 536,239 · `generator` 40,520 · `coc.ClanWarMember` 35,430 · `coc.WarAttack` 31,969 ·
+`function` 13,934 · `tuple` 10,585 · ... · `coc.WarClan` 2,000 · `coc.ClanWarLeagueClan` 1,594.
+
+`[MEM-GAUGES]` (stable between 12-12 18:17 and 12-13 08:38 — no visible growth over 14 h):
+`clan_history=32/29050 history_cache=43/2175 league_war_cache=1000 league_group_cache=52 player_cache=0
+clan_name_cache=550293 clan_dt_cache=161469`.
+
+Leads (not yet verified — do this first when starting the fix):
+* **`clan_name_cache` = 550k entries, each a dict** (`get_all_clans_dict()`), and the census counts 976k
+  live dicts. If those entries are created after the startup `gc.freeze()` (new clans discovered at
+  runtime, or a reload replacing the dict), they are walked by every gen-2 pass. Check: how many of its
+  values are frozen vs not (`gc.is_tracked` + compare ids against a freeze-time snapshot is not available;
+  simplest is a one-off `/admin Memory Profile` run of `[RETENTION]` or a DEV census before/after
+  `CACHE.clan_name_cache = {}`). If they are live, converting values to tuples of atomics (untracked by GC)
+  or a `__slots__` record would remove them from every full collection (F2).
+* `clan_dt_cache` 161k entries hold `(str, datetime)` tuples — tuples of atomics are untracked once
+  checked, so probably cheap; verify the same way.
+* `clan_history` 29k rows (32 clans) and `history_cache` 2k rows are small; the F1 premise
+  (`clan_history` growth) is **not** supported by 14 h of data. Keep F1's to_thread part only if the
+  Class-B stacks ever show `get_clan_history`.
+* `coc.ClanWarMember`/`WarAttack` (~67k) + `league_war_cache=1000` match `[GC-ATTRIBUTION]`
+  (CWL caches hold ~220k objects = 9.2 % of the live set).
+* The second census (night of 12-13 -> 12-14) adds the per-type deltas — read those before deciding.
+
+### 6.4 Finding B: the NON-GC stalls are the per-clan role sync
+
+* All **143 of 143** NON-GC stalls >= 1 s (139 at 1-2 s, 4 at >= 2 s) have a
+  `[ROLE-SYNC] Clan ... synced N user(s)` line within +-5 log lines; of the 288 NON-GC stalls of
+  0.5-1 s, 168 do. Rate: ~10 per hour, i.e. about one per update cycle, steadily all night.
+* The only NON-GC stack (12-13 03:02:58, 2.1 s, `phase=raid-update`, gc=0.0 s):
+  ```
+  task=Task-184372 coro=sync_roles_for_clan_members.<locals>._sync_one
+    clashcontrol/guild_role_manager.py:567 assign_role_to_member   (`if role in member.roles:`)
+    discord/member.py:585 roles                                     (builds + sorts a Role list per call)
+    discord/role.py:255 __lt__
+  ```
+* Call path: `coc_cache.py:555` runs `sync_roles_for_clan_members()` after each clan fetch for every
+  guild that covers the clan; it gathers `_sync_one()` per registered user (semaphore 5) ->
+  `sync_roles_for_user()` -> per wanted/unwanted role `assign_role_to_member` / `remove_role_from_member`,
+  each of which evaluates `member.roles` (discord.py rebuilds and sorts the list on every access).
+* Many `[ROLE-SYNC] Clan` lines for different clans/guilds carry the **same timestamp** right after a
+  stall: the syncs of many clans finish together. Working hypothesis (to confirm before fixing): when the
+  member already has / lacks every role, none of these coroutines awaits real I/O, so a whole
+  `gather()` — across all concurrently-fetched clans — runs to completion inside ONE event-loop iteration.
+  The per-call cost is small; the stall is the sum with no yield point. One stack is not enough proof —
+  more samples will arrive (only stalls >= 2 s are sampled; most role-sync stalls are 1-2 s). For a
+  quicker answer, run with `LOOP_STALL_STACK_AFTER_S=1.0` on PROD for a few hours (env var, no code change).
+* Weekday check: this window was a raid weekend (`phase=raid-update` drives extra clan fetches). Re-count
+  on a Tue-Thu to see whether the rate is the same outside raid weekends.
+
+### 6.5 What this changes in section 5
+
+* **F4 is now concrete (Finding B):** make role sync cheap and yielding —
+  1. compute `member.roles` (or better `set(member._roles)` / `member.get_role(id)`) **once** per user
+     sync and pass it down instead of re-evaluating it per role in `assign_role_to_member` /
+     `remove_role_from_member`;
+  2. skip users whose wanted/unwanted sets are already satisfied before creating tasks;
+  3. add an `await asyncio.sleep(0)` per user (or per N users) so one cycle's syncs cannot fill a single
+     loop iteration; and/or
+  4. run the per-clan syncs once per cycle (deduplicated per guild) instead of once per clan fetch.
+  Expected effect: removes ~10 stalls/hour of 1-2 s. They are under the 3 s ACK deadline, but they add up
+  with GC and are pure waste.
+* **F2/F3 are the lever for the >= 3 s stalls (Finding A).** Decide after the second census:
+  if `dict` counts are dominated by `clan_name_cache`, F2 (untracked values) first; if the live set is
+  stable and `collected` keeps growing with active wars, the cycle's war-object garbage is the target
+  (`release_war_object()` coverage, `temp_war_*` lifetimes — `temp_war_objects` peaked at 12,594 at 08:31).
+* F1 (`clan_history`) moves to "only if evidence appears".
+* Unchanged: do not disable automatic GC, re-freeze, or schedule full collections (see `[GC-POLICY]`).
+
+### 6.6 Still open
+
+* Test cases 561 (stack format — one real NON-GC stack so far) and 562 (census deltas need the second
+  night) stay open.
+* The 22.7 s stall of 2026-12-08 has not recurred; no explanation yet.
+* RSS 2.2 GB at 08:31 (`[CYCLE-END]`); the earlier 1.6 -> 3.5 GB growth needs a longer window.

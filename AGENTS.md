@@ -196,7 +196,8 @@ plan-mode approval, the very next action is writing that file. When fully implem
 green, committed), `git mv` it to `plans/implemented/` in the same turn.
 
 **15c. Tracker items.** Never set an item `implemented` without at least one manual test case
-(`tracker_add_testcases`) posted before or with the status change. Adding appends; remove a case
+(`tracker_add_testcases`). Order: set `implemented` (with the commit) first, then add the cases,
+which moves the item to `testing`; the reverse leaves it at `implemented`. Adding appends; remove a case
 only when a later change made it obsolete, with a reason. A PASS on PROD with the build under test
 also signs off the same DEV case (mark it passed, cite the PROD evidence), unless the case only
 makes sense on DEV. 📖 [BUG_FEATURE_TRACKER.md](clashcontrol/docs/BUG_FEATURE_TRACKER.md) § Runbook.

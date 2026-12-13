@@ -192,7 +192,7 @@ async def check_wars_for_notifications() -> None:
         _index_elapsed = time.monotonic() - _t_index0
 
         # Yield to the event loop after the synchronous index-building loop.
-        # On slow hardware (server-machine ARM/Celeron CPU) iterating CACHE.user_accounts can take
+        # On slow hardware (server-machine low-power CPU) iterating CACHE.user_accounts can take
         # several seconds, starving the event loop of Discord interactions.
         await asyncio.sleep(0)
 
@@ -202,7 +202,7 @@ async def check_wars_for_notifications() -> None:
         # can reach 15k+ and this becomes a genuine multi-second synchronous
         # block — confirmed via prod [NOTIFY-TIMING] logs
         # (get_active_wars=15.680s for active_wars=17302 on the server-machine
-        # Celeron CPU), which froze the event loop for that whole duration
+        # CPU), which froze the event loop for that whole duration
         # (no Discord heartbeat/interactions processed). Run in a worker
         # thread so the event loop stays responsive while this runs.
         # (This exact asyncio.to_thread() wrapping existed here before and was

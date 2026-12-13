@@ -30,7 +30,7 @@ from clashcontrol.config import CONFIG
 class TestConfigDefaults:
     def test_enabled_with_a_threshold_below_the_thrashing_point(self):
         """Thrashing began around 6.5-7 GB on a 10 GB box. The threshold has to sit below that
-        with room for DSM (~1.5 GB) and the mmap'd DB pages on top."""
+        with room for the NAS OS (~1.5 GB) and the mmap'd DB pages on top."""
         assert CONFIG.rss_restart_enabled is True
         assert 0 < CONFIG.rss_restart_threshold_mb <= 7000
         assert CONFIG.rss_restart_threshold_mb == 6144

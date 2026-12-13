@@ -135,7 +135,7 @@ CLAN_TAG_REFERENCING_TABLES: Tuple[Tuple[str, str, str, str], ...] = (
 # was still far slower than necessary. The lookup approach replaces those 6.6M hash calls with a
 # single bulk `SELECT player_tag, rowid FROM player_name_search` (done entirely in SQLite/C).
 # Max tags per IN() list in _ensure_clans_exist(). Kept well under SQLITE_MAX_VARIABLE_NUMBER,
-# which is only 999 on older SQLite builds (the Synology system SQLite among them).
+# which is only 999 on older SQLite builds (the server-machine's system SQLite among them).
 _ENSURE_CLANS_CHUNK = 400
 
 PLAYER_NAME_FTS_ROWID_SCHEME_KEY = "player_name_fts_rowid_scheme"
@@ -4551,7 +4551,7 @@ class WarHistoryDB:
             return
 
         # Chunked so the IN() list can never exceed SQLITE_MAX_VARIABLE_NUMBER, which is 999 on
-        # older SQLite builds (the Synology system SQLite among them) and only 32766 on newer.
+        # older SQLite builds (the server-machine's system SQLite among them) and only 32766 on newer.
         ordered = sorted(candidates)
         missing: List[str] = []
         for start in range(0, len(ordered), _ENSURE_CLANS_CHUNK):

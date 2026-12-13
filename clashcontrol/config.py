@@ -242,11 +242,11 @@ class BotConfig:
     # WHY THE PREVIOUS 8 GB VALUE STILL HAD TO GO, despite mmap being the safe knob: with an
     # 8 GB ceiling per schema against 24.5 GB + 35.3 GB of DB, SQLite will map arbitrarily much
     # of the file. A large, actively-referenced mapped working set makes those file pages look
-    # hot to the kernel, which — at DSM's default vm.swappiness — biases reclaim toward swapping
+    # hot to the kernel, which — at the NAS OS's default vm.swappiness — biases reclaim toward swapping
     # ANONYMOUS memory (the Python heap) instead. Bounding mmap to roughly the hot working set
     # keeps the benefit without giving reclaim that excuse. If vm.swappiness is ever lowered to
     # ~1-10 on the NAS, these ceilings can safely go up again; the low-swappiness setting is what
-    # actually removes the hazard, and it is a DSM-side change, not a code one.
+    # actually removes the hazard, and it is a NAS-side change, not a code one.
     #
     # SIZING, per schema, because the two have completely different jobs:
     #   main    24.5 GB, 16 KB pages. ALL per-cycle write traffic. war_attacks alone is 57M rows

@@ -122,7 +122,7 @@ profile that suggested otherwise timed only *fragments* of the loop (fast-reject
 block, crc32) and missed the per-clan work done for the 152K tracked clans; a faithful
 full-loop replay costs 0.78 us/clan, 5x the fragment figure. The remaining dev/PROD gap is
 consistent with the server-machine being **memory-latency bound** — walking 458K scattered
-dicts through a 2 MB cache on single-channel DDR3L, where the CPU-clock ratio understates
+dicts through a 2 MB cache on single-channel memory, where the CPU-clock ratio understates
 the real penalty.
 
 That distinction matters for *what* to fix: if the cost is dominated by touching 458K

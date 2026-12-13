@@ -1,6 +1,16 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-12-13 (2)  Build 219.
+- Changed (Rule 16 scrub, no behaviour change in the bot): removed real hardware/vendor/NAS-OS names and real
+  PROD paths from code comments (ClashControl.py, QBwarsim.py, config.py, db_manager.py, mem_diagnostics.py,
+  sqlite_compat.py, war_notifications.py, test_rss_restart_threshold.py), activity/README.md (the step is now
+  "Survive a NAS OS upgrade") and older changelog entries (replaced by <PROD_BOT_ROOT> / <PROD_SSD_UNC> /
+  "server-machine"). scripts/scan_archive_states.py: --archive-dir no longer defaults to the real PROD
+  archive path and is now required (pass <PROD_BOT_ROOT>\archive <PROD_BOT_ROOT>\archive_old).
+- Docs: project-memory audit (commit 7292d1e) - private-memory rules moved into copilot-instructions.md,
+  stale plan statuses fixed (tracker-0009 Stage 4.0 is build 25), dead doc references removed.
+
 2026-12-13 (1)
 - Fixed: the ~1-2 s event-loop stall about once per update cycle (tracker #0163, finding B). After each subscribed
   clan's fetch, update_player_info_in_user_accounts looked up every UNASSIGNED-owned clan member with a linear scan of
@@ -1346,13 +1356,12 @@ Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but
 
 2026-09-26 (1)  Build 113.
 - Changed (rename to ClashControl, phase 7 follow-up: folders renamed by the project owner to
-  C:\python\ClashControl, G:\Bots\ClashControl (= /volume1/Share/Bots/ClashControl) and
-  \\NAS_DS218\satashare\ClashControl (= /volumeSATA/satashare/ClashControl)):
+  C:\python\ClashControl, <PROD_BOT_ROOT> and <PROD_SSD_UNC>\ClashControl):
   - .mcp.json: tracker MCP command/cwd -> c:/python/ClashControl (the server failed to start
     from the old venv path).
   - Playbook + pitfalls cookbook: current DB locations and the Defender exclusion path point
     to the new folders (the SMB incident text keeps the path it happened on).
-  - clashcontrol/scripts/scan_archive_states.py: G:\Bots\ClashControl\archive(_old).
+  - clashcontrol/scripts/scan_archive_states.py: <PROD_BOT_ROOT>\archive(_old).
   Local-only (gitignored, not in this commit): the .bat scripts' NAS/G:/DEV paths, the DEV
   .env PROD_DATA_DIR/PROD_BOT_ROOT/PROD_SSD_UNC, .claude/settings.local.json, and the venv
   (activate scripts + console launchers regenerated with identical package versions).
@@ -2707,7 +2716,7 @@ un_tests.ps1` runs all three directories. Suite 3220 pass
   because cache_size does not inherit across ATTACH while an unqualified mmap_size does -- so
   without pinning, the 35 GB cold DB would silently inherit main's larger ceiling.
 - HANDED TO OPERATOR (cannot be set from Python): vm.swappiness ~1-10 is the single biggest
-  lever -- DSM's default ~60 swaps anon memory to keep file pages, exactly backwards with swap
+  lever -- the NAS OS's default ~60 swaps anon memory to keep file pages, exactly backwards with swap
   on HDD; if it is set, the mmap ceilings can safely rise again. And MALLOC_ARENA_MAX=2 (must be
   in the launch environment, .env is too late for glibc): today's mallinfo2 showed arena=2280 MB
   with in_use=372 MB, i.e. 1.9 GB (~19% of the machine) of anonymous, swap-eligible memory freed
@@ -3239,7 +3248,7 @@ un_tests.ps1` runs all three directories. Suite 3220 pass
 - [RETRACTED by 2026-09-05 (4) — this bullet was itself wrong; c:\python\QapBot\data holds PROD
   log/data routinely copied to DEV for analysis, so the checkpoint WAS PROD data.]
   Correction to 2026-09-05 (1)/(2): the "~2h24m on PROD build 19" shadow-mode checkpoint was
-  actually measured on DEV's log/DB (c:\python\QapBot\data), not PROD's (\NAS_DS218\satashare\
+  actually measured on DEV's log/DB (c:\python\QapBot\data), not PROD's (<PROD_SSD_UNC>\
   QapBot\data). The finding stands — 22,032 comparisons, zero divergence, on real CWL-dominated
   traffic — but it was DEV traffic. Naming it PROD was wrong.
 
@@ -3409,8 +3418,8 @@ un_tests.ps1` runs all three directories. Suite 3220 pass
   Plan and PERFORMANCE_TUNING.md both updated. Still date-gated: not before 2026-09-11.
 - Method warning recorded in both docs: dev simulation has now mispredicted this box twice, both
   times optimistically (0.018s vs 2.050s actual; "5.8x lower max pause" vs no improvement).
-  Object COUNTS measured on dev transfer (structural); TIMINGS do not. PROD is Linux/Celeron/
-  single-channel DDR3L, dev is Windows on a fast desktop — qaplop's platform point, now with
+  Object COUNTS measured on dev transfer (structural); TIMINGS do not. PROD is Linux/low-power NAS CPU/
+  single-channel memory, dev is Windows on a fast desktop — qaplop's platform point, now with
   evidence behind it.
 - No code change: chunking is kept (per-clan neutral, and it does cut end-of-cycle garbage), and
   GC_CHUNK_EVERY=0 can A/B it without a deploy.
@@ -3437,7 +3446,7 @@ un_tests.ps1` runs all three directories. Suite 3220 pass
   semaphore-bounded (~50 clans), so each slice walks almost nothing live. Measured: no gen-2
   backlog growth across cycles. Documented in PERFORMANCE_TUNING.md so the reversal reads as a
   measured correction rather than a contradiction.
-- Note on dev-measured GC numbers generally: PROD is Linux on a Celeron, dev is Windows on a
+- Note on dev-measured GC numbers generally: PROD is Linux on a low-power NAS CPU, dev is Windows on a
   fast CPU. The 0.018s -> 2.050s miss in (17) was attributed to memory latency, but allocator
   and platform differences plausibly contribute too. Treat any dev-measured GC TIMING as
   indicative only; object COUNTS (155 per clan graph, 132 per war) are structural and do carry.
@@ -3626,7 +3635,7 @@ un_tests.ps1` runs all three directories. Suite 3220 pass
   unlinked player during a clan poll rewrote the whole pool at ~11,600 event-loop round-trips
   a time. Measured: 17,383 -> 13 round-trips for a 5,794-player save (1337x), identical rows.
 - Added: `_ensure_clans_exist()` (db_manager.py) — bulk form of `_ensure_clan_exists()`, chunked
-  `WHERE ... IN (?,?,...)` at 400 tags (SQLITE_MAX_VARIABLE_NUMBER is only 999 on the Synology
+  `WHERE ... IN (?,?,...)` at 400 tags (SQLITE_MAX_VARIABLE_NUMBER is only 999 on the server-machine's
   system SQLite). Deliberately a live bulk query, NOT a "known clan tags" memo: `clans` rows can
   be deleted, and a stale positive would skip a needed insert and surface later as an FK
   violation. `_ensure_clan_exists()` is kept as a single-tag wrapper — it has many callers.
@@ -3992,7 +4001,7 @@ un_tests.ps1` runs all three directories. Suite 3220 pass
 - Instrumentation: new [PHASE-1-CPU] and [CYCLE-END] [CPU] lines log wall, cpu
   (time.process_time(), summed over all threads) and cores_busy=cpu/wall. On the 2-core
   server-machine cores_busy ~1.0 means one core pinned — the GIL ceiling for a
-  single-threaded event loop, which shows in DSM's aggregate meter as only ~50% and is
+  single-threaded event loop, which shows in the NAS OS's aggregate meter as only ~50% and is
   therefore easy to misread as "not CPU-bound"; ~2.0 means genuinely compute-bound; well
   below 1.0 means we are waiting on disk/network. Added because entries (2) and (3) were
   both deployed on inference rather than measurement and both did nothing.
@@ -7681,7 +7690,7 @@ un_tests.ps1` runs all three directories. Suite 3220 pass
 
 2026-08-17 (48)
 - Added: Batch 6 of `CWL_PROD_PERFORMANCE_FIX_PLAN.md` (P2 Step 10) — GC tuning headroom on the
-  weak PROD box (10 GB RAM, 2-core Celeron J3355). Pure mitigation, not a fix — P0 (Batch 1)
+  weak PROD box (10 GB RAM, 2-core low-power NAS CPU). Pure mitigation, not a fix — P0 (Batch 1)
   already removed the actual allocation source behind the 2026-08-16 meltdown's escalating gen-2
   `[GC-AUTO]` pauses.
   - `QapBot.py`: added `gc.set_threshold(700, 10, 20)` at startup, right before the existing
@@ -9079,11 +9088,11 @@ un_tests.ps1` runs all three directories. Suite 3220 pass
   (`127.0.0.1:8789/api/health` on the NAS returned `{"ok": true}`) — so the outage was invisible
   from the bot's own side. Traced via the tunnel's own log
   (`/var/log/cloudflared-prod-bridge.log`) to `cloudflared`'s own autoupdate (on by default,
-  ~daily) replacing its binary and exiting at `2026-08-14 05:55 UTC`; DSM Task Scheduler's
+  ~daily) replacing its binary and exiting at `2026-08-14 05:55 UTC`; the NAS OS Task Scheduler's
   Boot-up-only trigger never restarts a script that exits mid-uptime for any other reason, so it
   silently stayed down ~26h until manually restarted. Fixed by replacing the direct `cloudflared
   tunnel ... run ...` Task Scheduler command with a restart-on-exit supervisor script
-  (`cloudflared-supervisor.sh`, kept in the same DSM-upgrade-protected `/volume1/@cloudflared/`
+  (`cloudflared-supervisor.sh`, kept in the same NAS-OS-upgrade-protected `/volume1/@cloudflared/`
   as the binary/credentials) — autoupdate deliberately left on, since the supervisor now makes
   its self-exit harmless. Verified live: a hard `kill -9` of `cloudflared`'s own PID triggered an
   automatic restart within seconds; a full NAS reboot also came back up clean. Full incident
@@ -9707,19 +9716,19 @@ un_tests.ps1` runs all three directories. Suite 3220 pass
 2026-08-10 (1)
 - Fixed (NAS ops, no code change): the PROD `cloudflared` tunnel's binary and credentials
   (`/usr/local/bin/cloudflared`, `/root/.cloudflared/`) lived outside `/volume1`, the same
-  at-risk category that lost Entware's `/opt` install to a prior DSM upgrade (see
+  at-risk category that lost Entware's `/opt` install to a prior NAS OS upgrade (see
   `instructions.txt`). Moved both onto `/volume1/@cloudflared/` and symlinked back, and added
   the same `[ -L path ] || ln -sf ...` self-healing guard Entware's own boot task already uses,
-  so a future DSM upgrade restores the symlinks automatically instead of silently breaking the
+  so a future NAS OS upgrade restores the symlinks automatically instead of silently breaking the
   Activity bridge again. Verified live: killed the running tunnel, confirmed both symlinks
   resolve, fresh `cloudflared tunnel run` through the new paths connected cleanly. A full NAS
   reboot then confirmed the existing `sleep 15` boot-script margin covers the new `/volume1`-mount
   timing dependency this migration introduced, not just the network-readiness one it was
   originally written for — bridge and tunnel both came up with zero manual steps, verified
-  externally via `/api/health`. Documented in `activity/README.md` ("Survive a DSM upgrade") and
+  externally via `/api/health`. Documented in `activity/README.md` ("Survive a NAS OS upgrade") and
   `qapbot/docs/CWL_CLAN_CONFIG_ACTIVITY_PLAN.md` Phase D; `backlog.txt`'s matching item closed.
   Still genuinely untested: the guard lines' *recreation* branch (this reboot found the symlinks
-  already in place, so only the no-op branch ran) — only a real DSM upgrade, or manually deleting
+  already in place, so only the no-op branch ran) — only a real NAS OS upgrade, or manually deleting
   the symlinks first, exercises that path.
 
 2026-08-09 (37)
@@ -9727,11 +9736,11 @@ un_tests.ps1` runs all three directories. Suite 3220 pass
   PROD Worker/Pages deployed, a named `cloudflared` tunnel (`bridge-prod.qapbot.uk`, via a
   newly purchased `qapbot.uk` domain) replaces the DEV-style quick tunnel for the unattended
   PROD host, and `BRIDGE_URL`/`BRIDGE_SECRET`/`CLIENT_SECRET` are set as `--env prod` Worker
-  secrets. Found and fixed a real bug along the way: the tunnel's DSM Task Scheduler boot-up
-  trigger failed silently on reboot because boot-time scripts on Synology DSM can run before
+  secrets. Found and fixed a real bug along the way: the tunnel's NAS OS Task Scheduler boot-up
+  trigger failed silently on reboot because boot-time scripts on the NAS OS can run before
   `HOME` is reliably `/root` and before the network is fully up — fixed by making the task's
   script explicit (`HOME=/root`, `--config` flag, a startup delay, and logging its own output
-  to a file, since DSM's own "View Result" panel showed nothing without a separately-configured
+  to a file, since the NAS OS's own "View Result" panel showed nothing without a separately-configured
   output folder). Full chain confirmed live in a real PROD guild: Activity launches, table loads
   real data, Save round-trips through Worker → tunnel → bridge → `cwl_events`/`cwl_event_clans`.
   Files: CWL_CLAN_CONFIG_ACTIVITY_PLAN.md (Phase D write-up).
@@ -15561,7 +15570,7 @@ un_tests.ps1` runs all three directories. Suite 3220 pass
 - Added: Per-cycle RSS log line at end of each update cycle (QapBot.py)
   Each time the bot finishes an update cycle and enters sleep mode, a single INFO log line
   "[CYCLE-END] [MEMORY CONSUMPTION] RSS=XXXX.X MB" is emitted. Reads /proc/self/status (one kernel file read —
-  negligible overhead on server-machine Celeron). Provides a continuous RSS time-series in the plain log
+  negligible overhead on the server-machine). Provides a continuous RSS time-series in the plain log
   without requiring /memprofile snapshots, making memory trends visible across CWL rounds.
   All 1317 tests pass.
 
@@ -17714,7 +17723,7 @@ un_tests.ps1` runs all three directories. Suite 3220 pass
 
 - Performance: Disable tracemalloc in PROD mode (server-machine CPU overhead fix)
   - Root cause: tracemalloc.start(25) was called unconditionally at startup, recording
-    a 25-frame stack trace for every memory allocation. On the server-machine Celeron J3355 (2 cores,
+    a 25-frame stack trace for every memory allocation. On the server-machine (2 cores,
     2.0 GHz) this added 10-30% CPU overhead, causing Phase-1 to take 37 min (vs ~2 min on
     DEV), cache validation to take 3+ min (vs instant), and post-cycle operations to hang
     for 40+ minutes. The overhead was invisible on DEV due to faster hardware.

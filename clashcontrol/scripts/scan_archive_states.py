@@ -183,11 +183,8 @@ def main() -> None:
     parser.add_argument(
         "--archive-dir",
         nargs="+",
-        default=[
-            r"G:\Bots\ClashControl\archive",
-            r"G:\Bots\ClashControl\archive_old",
-        ],
-        help="Directories to scan (default: PROD archive + archive_old)",
+        required=True,
+        help="Directories to scan, e.g. <PROD_BOT_ROOT>\\archive <PROD_BOT_ROOT>\\archive_old",
     )
     parser.add_argument(
         "--limit",

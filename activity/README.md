@@ -205,7 +205,7 @@ restarts, at the cost of needing one domain in the same Cloudflare account.
    - This repo's `.env` → `WEB_BRIDGE_SECRET=` (already gitignored).
    - The Worker: `cd activity/server && npx wrangler secret put BRIDGE_SECRET --env prod`
      (paste at the prompt).
-3. **On the NAS**, install `cloudflared` if not already present (Synology: SSH in, check
+3. **On the NAS**, install `cloudflared` if not already present (SSH in, check
    `uname -m` for the CPU architecture, download the matching binary from
    `github.com/cloudflare/cloudflared/releases/latest`, `chmod +x`).
 4. **Authenticate and create the named tunnel** (one-time, run on the NAS):
@@ -227,7 +227,7 @@ restarts, at the cost of needing one domain in the same Cloudflare account.
    ```
 6. **Test it**: `cloudflared tunnel run clashcontrol-prod-bridge` (with the PROD bot already running
    and its bridge listening on `127.0.0.1:8789`), confirm `https://bridge-prod.clashcontrol.uk/api/health`
-   responds, then stop it and set up auto-start — on Synology DSM,
+   responds, then stop it and set up auto-start — on the NAS OS,
    **Control Panel → Task Scheduler → Create → Triggered Task → User-defined script**, trigger
    **Boot-up**, user **root** (must be root — a non-root user can't read `/root/.cloudflared/`'s
    credentials at all, confirmed the hard way). Run command:
@@ -235,17 +235,17 @@ restarts, at the cost of needing one domain in the same Cloudflare account.
    sleep 15
    HOME=/root /usr/local/bin/cloudflared tunnel --config /root/.cloudflared/config.yml run clashcontrol-prod-bridge >> /var/log/cloudflared-prod-bridge.log 2>&1
    ```
-   The `sleep 15` and explicit `HOME`/`--config` aren't optional — DSM's Boot-up trigger can fire
+   The `sleep 15` and explicit `HOME`/`--config` aren't optional — the NAS OS's Boot-up trigger can fire
    before the network is fully up, and `cloudflared`'s default `~/.cloudflared/` lookup isn't
-   reliable that early either (see "Survive a DSM upgrade" below for a second, related timing
+   reliable that early either (see "Survive a NAS OS upgrade" below for a second, related timing
    gotcha this same design has to account for). Redirecting output to a file was necessary
-   because DSM's own Task Scheduler "View Result" panel shows nothing useful unless you've
+   because the NAS OS's own Task Scheduler "View Result" panel shows nothing useful unless you've
    separately configured an output-log folder in Task Scheduler's settings — the script logging
    itself sidesteps that entirely and is what actually revealed the underlying bug the first
    time this failed silently on a real reboot.
-7. **Survive a DSM upgrade** (same reasoning as this project's own `Entware sichern` boot task —
+7. **Survive a NAS OS upgrade** (same reasoning as this project's own `Entware sichern` boot task —
    see `backlog.txt`): anything outside `/volume1` (the actual data volume) is *not* guaranteed
-   to survive a DSM upgrade — that's a documented incident on this NAS already (a prior DSM
+   to survive a NAS OS upgrade — that's a documented incident on this NAS already (a prior NAS OS
    upgrade wiped Entware's `/opt` install). `/usr/local/bin/cloudflared` and `/root/.cloudflared/`
    (cert, tunnel credentials, `config.yml`) are both in that same at-risk category. Move both
    onto `/volume1` and symlink back, mirroring Entware's exact `/opt` → `/volume1/@entware`
@@ -262,7 +262,7 @@ restarts, at the cost of needing one domain in the same Cloudflare account.
    needs a re-download, but losing `/root/.cloudflared/` means redoing
    `tunnel login`/`create`/`route dns` and updating the Worker's `BRIDGE_URL` secret again. Then
    make the boot script self-healing (same `[ -L path ] || ln -sf ...` idiom as `Entware
-   sichern`'s own script) so a future DSM upgrade that wipes the symlinks gets them back
+   sichern`'s own script) so a future NAS OS upgrade that wipes the symlinks gets them back
    automatically on the next boot, before the tunnel start line from step 6:
    ```sh
    [ -L /usr/local/bin/cloudflared ] || ln -sf /volume1/@cloudflared/bin/cloudflared /usr/local/bin/cloudflared
@@ -272,7 +272,7 @@ restarts, at the cost of needing one domain in the same Cloudflare account.
    ```
    **Resolved by a real reboot test (2026-08-10)**: this migration added a new boot-time
    dependency the original script didn't have — `/volume1` must actually be mounted before these
-   symlinks resolve to anything real, and DSM's Boot-up trigger firing before that happens was a
+   symlinks resolve to anything real, and the NAS OS's Boot-up trigger firing before that happens was a
    documented possibility, not just a network-readiness question. The plain `sleep 15` above had
    only ever been validated against the network-timing bug (via a warm Task Scheduler
    "Ausführen" run, not a genuine cold boot); a full NAS restart with this exact script confirmed
@@ -301,7 +301,7 @@ restarts, at the cost of needing one domain in the same Cloudflare account.
 8. **Supervise it** (2026-08-14 incident + 2026-08-15 fix — see
    `../clashcontrol/docs/CWL_CLAN_CONFIG_ACTIVITY_PLAN.md`'s Phase D section for the full narrative):
    step 6's raw `cloudflared tunnel ... run ...` line dies silently whenever `cloudflared`'s own
-   autoupdate replaces its binary and exits (on by default, ~daily) — DSM's Boot-up trigger
+   autoupdate replaces its binary and exits (on by default, ~daily) — the NAS OS's Boot-up trigger
    doesn't notice or restart it, so a routine autoupdate meant 26h of downtime the one time it
    happened. Fixed by never running `cloudflared` directly from Task Scheduler again — instead
    run a small supervisor script that restarts it on any exit:
@@ -313,7 +313,7 @@ restarts, at the cost of needing one domain in the same Cloudflare account.
    # Supervises the clashcontrol-prod-bridge cloudflared tunnel: restarts it on ANY exit
    # (crash, OOM, or a routine "cloudflared has been updated" self-shutdown -- autoupdate
    # is deliberately left ON) so a silent exit no longer means ~26h of downtime like
-   # 2026-08-14. Boot-up-triggered by DSM Task Scheduler; this loop is what actually keeps
+   # 2026-08-14. Boot-up-triggered by the NAS OS Task Scheduler; this loop is what actually keeps
    # it alive between exits, not just across reboots.
    #
    # To stop deliberately: kill THIS script's PID (written to $PIDFILE below), NOT
@@ -352,8 +352,8 @@ restarts, at the cost of needing one domain in the same Cloudflare account.
    ```sh
    sudo chmod +x /volume1/@cloudflared/cloudflared-supervisor.sh
    ```
-   Kept in `/volume1/@cloudflared/` — same DSM-upgrade-protected location as the binary/
-   credentials from step 7, not `/root`. Then edit the DSM Task Scheduler task from step 6
+   Kept in `/volume1/@cloudflared/` — same NAS-OS-upgrade-protected location as the binary/
+   credentials from step 7, not `/root`. Then edit the NAS OS Task Scheduler task from step 6
    (**Control Panel → Task Scheduler**, same task, still triggered on **Boot-up**) to run the
    supervisor instead of `cloudflared` directly:
    ```sh

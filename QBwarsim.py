@@ -828,7 +828,7 @@ def shutdown_sim_pool() -> None:
 def get_cpu_info() -> Dict[str, Any]:
     """Return a dict with CPU brand, logical core count, and sim worker count.
 
-    platform.processor() is empty on Linux (including Synology DSM), so we
+    platform.processor() is empty on Linux (including the PROD NAS), so we
     fall back to /proc/cpuinfo 'model name' when needed.
     """
     import platform as _platform

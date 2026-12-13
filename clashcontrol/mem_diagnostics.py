@@ -50,7 +50,7 @@ ShapeKey = Tuple[str, ...]
 def format_mem_gauges(cache: Any, coc_client: Any = None) -> str:
     """Build the per-cycle ``[MEM-GAUGES]`` line (without the tag). Never raises.
 
-    Every field is O(1) or a single cheap call — this runs every cycle on the Celeron.
+    Every field is O(1) or a single cheap call — this runs every cycle on the server-machine.
     ``sys.getallocatedblocks()`` is the key one: it counts live interpreter memory blocks, so it
     rises with retained Python objects and stays flat when RSS grows for allocator reasons.
     """

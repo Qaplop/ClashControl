@@ -1778,7 +1778,7 @@ async def main() -> None:
     # this process, so cpu/wall is "cores busy on average":
     #   ~1.0 on the 2-core server-machine  -> one core pinned; that is the GIL ceiling for a
     #                                         single-threaded event loop, and shows up in
-    #                                         DSM's aggregate CPU meter as only ~50%
+    #                                         the NAS OS's aggregate CPU meter as only ~50%
     #   ~2.0                               -> both cores busy (genuinely compute-bound)
     #   <<1.0                              -> mostly waiting on disk/network, NOT CPU-bound
     # Added 2026-09-03 because two API-side "optimisations" were deployed on the strength of
@@ -3511,7 +3511,7 @@ async def periodic_main() -> None:
             if not QBcore.shutdown_event.is_set():
                 # Log RSS once per cycle so memory trends are visible in plain logs
                 # without needing a /memprofile.  /proc/self/status is a single kernel
-                # read — negligible overhead even on the server-machine Celeron.
+                # read — negligible overhead even on the server-machine.
                 # Bound BEFORE the try: everything below reads _rss_mb after an
                 # `except: pass`, so an assignment inside the try leaves it unbound on any
                 # path where open() fails (a non-Linux dev box has no /proc/self/status).

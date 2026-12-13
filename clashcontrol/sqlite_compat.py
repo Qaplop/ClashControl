@@ -1,9 +1,9 @@
 """SQLite FTS5 availability: probe it, and swap in `pysqlite3` when the stdlib SQLite lacks it.
 
 Why this exists (2026-12-06): the bot's name search needs SQLite FTS5 with the trigram tokenizer, but
-SQLite comes bundled with whichever Python runs the bot. On the PROD NAS the Synology/SynoCommunity
+SQLite comes bundled with whichever Python runs the bot. On the PROD NAS the vendor/community
 Python package updated (3.14.7-5 -> 3.14.10-6) to a build whose bundled SQLite 3.54.1 was compiled
-without FTS5, and neither DSM's own libsqlite3 (3.40.0) nor that package's has it. `pysqlite3-binary`
+without FTS5, and neither the NAS OS's own libsqlite3 (3.40.0) nor that package's has it. `pysqlite3-binary`
 ships its own SQLite WITH FTS5 as a drop-in `sqlite3` replacement (cp314 x86_64 wheel verified).
 
 `use_fts5_capable_sqlite()` is called once at the very top of ClashControl.py, before anything

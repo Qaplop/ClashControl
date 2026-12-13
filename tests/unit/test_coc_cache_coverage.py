@@ -313,6 +313,7 @@ class TestUpdatePlayerInfo:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         cm.db_manager = None  # exercise the full-scan fallback (DB-indexed path covered separately)
         cm.user_accounts = {
             "100": {"players": [{"player_tag": "#P1", "player_name": "#P1", "th_level": 14, "current_clan_tag": "#CLAN1"}]}
@@ -330,6 +331,7 @@ class TestUpdatePlayerInfo:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         cm.db_manager = None  # exercise the full-scan fallback (DB-indexed path covered separately)
         cm.user_accounts = {
             "100": {"players": [{"player_tag": "#P1", "player_name": "#P1", "th_level": 15, "current_clan_tag": "#OLD"}]}
@@ -347,6 +349,7 @@ class TestUpdatePlayerInfo:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         cm.db_manager = None  # exercise the full-scan fallback (DB-indexed path covered separately)
         cm.user_accounts = {
             "100": {"players": [
@@ -365,6 +368,7 @@ class TestUpdatePlayerInfo:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         cm.db_manager = None  # exercise the full-scan fallback (DB-indexed path covered separately)
         cm.user_accounts = {
             "100": {"players": [
@@ -384,6 +388,7 @@ class TestUpdatePlayerInfo:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         cm.db_manager = None  # exercise the full-scan fallback (DB-indexed path covered separately)
         cm.user_accounts = {
             "100": {"players": [
@@ -406,6 +411,7 @@ class TestUpdatePlayerInfo:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         cm.db_manager = None  # exercise the full-scan fallback (DB-indexed path covered separately)
         cm.user_accounts = {
             "UNASSIGNED": {"players": [
@@ -418,13 +424,16 @@ class TestUpdatePlayerInfo:
 
         await c.update_player_info_in_user_accounts(clan_mock, cm)
         assert cm.user_accounts["UNASSIGNED"]["players"][0]["th_level"] == 16
-        cm.persist_user.assert_awaited_once_with("UNASSIGNED")
+        # Row-level write of exactly the changed pool player, never a full pool save (#0166).
+        cm.persist_user.assert_not_awaited()
+        cm.persist_players.assert_awaited_once_with("UNASSIGNED", [cm.user_accounts["UNASSIGNED"]["players"][0]])
 
     @pytest.mark.asyncio
     async def test_unassigned_pool_member_departure_clears_clan_tag(self):
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         cm.db_manager = None  # exercise the full-scan fallback (DB-indexed path covered separately)
         cm.user_accounts = {
             "UNASSIGNED": {"players": [
@@ -447,6 +456,7 @@ class TestUpdatePlayerInfo:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         cm.db_manager = None  # exercise the full-scan fallback (DB-indexed path covered separately)
         cm.user_accounts = {}
         clan_mock = MagicMock()
@@ -462,13 +472,15 @@ class TestUpdatePlayerInfo:
         assert entry["th_level"] == 13
         assert entry["current_clan_tag"] == "#CLAN1"
         assert entry["verified"] is False
-        cm.persist_user.assert_awaited_once_with("UNASSIGNED")
+        cm.persist_user.assert_not_awaited()
+        cm.persist_players.assert_awaited_once_with("UNASSIGNED", [entry])
 
     @pytest.mark.asyncio
     async def test_never_tracked_member_appended_to_existing_unassigned_pool(self):
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         cm.db_manager = None  # exercise the full-scan fallback (DB-indexed path covered separately)
         cm.user_accounts = {
             "UNASSIGNED": {"players": [
@@ -489,6 +501,7 @@ class TestUpdatePlayerInfo:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         cm.db_manager = None  # exercise the full-scan fallback (DB-indexed path covered separately)
         cm.user_accounts = {
             "100": {"players": [
@@ -511,6 +524,7 @@ class TestUpdatePlayerInfo:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         cm.db_manager = None
         cm.user_accounts = {
             "100": {"players": [
@@ -552,6 +566,7 @@ class TestUpdatePlayerInfoDbIndexed:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         cm.db_manager.get_player_owners_for_tags_sync = MagicMock(return_value={"#P1": "100"})
         cm.db_manager.get_player_owners_for_clan_sync = MagicMock(return_value={})
         cm.user_accounts = {
@@ -575,6 +590,7 @@ class TestUpdatePlayerInfoDbIndexed:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         cm.db_manager.get_player_owners_for_tags_sync = MagicMock(return_value={})
         cm.db_manager.get_player_owners_for_clan_sync = MagicMock(return_value={})
         cm.user_accounts = {}
@@ -587,7 +603,8 @@ class TestUpdatePlayerInfoDbIndexed:
         unassigned_players = cm.user_accounts["UNASSIGNED"]["players"]
         assert len(unassigned_players) == 1
         assert unassigned_players[0]["player_tag"] == "#NEW1"
-        cm.persist_user.assert_awaited_once_with("UNASSIGNED")
+        cm.persist_user.assert_not_awaited()
+        cm.persist_players.assert_awaited_once_with("UNASSIGNED", [unassigned_players[0]])
 
     @pytest.mark.asyncio
     async def test_detects_departure_via_clan_owner_lookup(self):
@@ -596,6 +613,7 @@ class TestUpdatePlayerInfoDbIndexed:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         cm.db_manager.get_player_owners_for_tags_sync = MagicMock(return_value={})
         cm.db_manager.get_player_owners_for_clan_sync = MagicMock(return_value={"#P1": "100"})
         cm.user_accounts = {
@@ -618,6 +636,7 @@ class TestUpdatePlayerInfoDbIndexed:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         cm.db_manager.get_player_owners_for_tags_sync = MagicMock(return_value={})
         cm.db_manager.get_player_owners_for_clan_sync = MagicMock(return_value={"#P1": "100"})
         cm.user_accounts = {
@@ -639,6 +658,7 @@ class TestUpdatePlayerInfoDbIndexed:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         cm.db_manager.get_player_owners_for_tags_sync = MagicMock(return_value={"#P1": "999"})
         cm.db_manager.get_player_owners_for_clan_sync = MagicMock(return_value={})
         cm.user_accounts = {}  # "999" not present
@@ -658,6 +678,7 @@ class TestUpdatePlayerInfoDbIndexed:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         pool = [
             {"player_tag": f"#U{i}", "player_name": f"#U{i}", "th_level": 10,
              "current_clan_tag": "#OTHER", "coc_role": "member"}
@@ -678,7 +699,9 @@ class TestUpdatePlayerInfoDbIndexed:
         assert pool[4000]["th_level"] == 13
         assert pool[4001]["current_clan_tag"] is None
         assert pool[3999]["current_clan_tag"] == "#OTHER" and pool[3999]["th_level"] == 10
-        cm.persist_user.assert_awaited_once_with("UNASSIGNED")
+        # Only the two changed rows are written, not the 5,000-row pool (#0166).
+        cm.persist_user.assert_not_awaited()
+        cm.persist_players.assert_awaited_once_with("UNASSIGNED", [pool[4000], pool[4001]])
 
     @pytest.mark.asyncio
     async def test_duplicate_tag_in_owner_list_first_entry_wins(self):
@@ -686,6 +709,7 @@ class TestUpdatePlayerInfoDbIndexed:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
         first = {"player_tag": "#P1", "player_name": "#P1", "th_level": 14, "current_clan_tag": "#CLAN1"}
         second = {"player_tag": "#P1", "player_name": "#P1", "th_level": 14, "current_clan_tag": "#CLAN1"}
         cm.user_accounts = {"100": {"players": ["not-a-dict", first, second]}}
@@ -706,6 +730,7 @@ class TestUpdatePlayerInfoDbIndexed:
         c = CoCClanCache()
         cm = MagicMock()
         cm.persist_user = AsyncMock()
+        cm.persist_players = AsyncMock()
 
         class _CountingList(list):
             iterations = 0

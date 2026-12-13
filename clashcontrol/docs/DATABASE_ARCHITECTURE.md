@@ -403,6 +403,19 @@ rebuilding `war_summary` in both DBs (Cardinal Rule 1). `/whois clan` reports th
   These columns are owned by the DB — `set_cwl_preferences_sync()` writes them directly, so the
   save keeps the existing row's values and uses the CACHE dict only for a tag new under that
   discord_id. Guarded by `tests/unit/test_user_players_cwl_prefs_roundtrip.py`.
+
+  **The UNASSIGNED pool is written row by row** (tracker #0166). `discord_id = 'UNASSIGNED'`
+  holds every unlinked player the bot has seen (thousands of rows), so it never goes through
+  `save_user()`'s full DELETE+re-INSERT. Changed or added pool players go through
+  `CACHE.persist_players()` → `upsert_user_players()` (`ON CONFLICT(discord_id, player_tag) DO
+  UPDATE` of name, verified, TH, clan and primary flag; CWL preferences, `id` and `added_at` of an
+  existing row stay). A player removed from the in-memory pool list needs
+  `CACHE.remove_persisted_players()` → `delete_user_players()`, because nothing else drops the row.
+  When moving a player between owners, write the new owner first, so a failure in between leaves
+  the tag under both owners (reads and the startup cleanup resolve that), never under none.
+  `coc_role` is memory-only (no column): it is refreshed by the clan fetch and is `None` after a
+  restart until then, and a role-only change is not persisted. Checks: `[POOL-WRITE]` per cycle
+  (`full` must stay 0) and the nightly `[POOL-DRIFT]` memory-vs-DB comparison.
 - `user_buddies` - Per-user "Save-your-Buddy" links: stores a user's buddy player tags
   so buddy war reminders / notifications can be delivered.
 - `guild_config` - Discord server configuration

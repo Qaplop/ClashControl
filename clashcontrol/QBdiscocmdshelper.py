@@ -1227,11 +1227,10 @@ async def _link_player_to_user(
         # SECURITY: Always reset verified status to False for account theft protection
         unassigned_player["verified"] = False
 
-        # Refresh live CoC data before restoring — the UNASSIGNED pool is excluded from the
-        # periodic per-clan sync (coc_cache.py skips "UNASSIGNED"), so th_level/
-        # current_clan_tag/coc_role can be stale or (for older entries) never set at all.
-        # Without this, the instant sync_roles_for_user() right after restore has nothing
-        # to assign the CoC/clan role from. Best-effort: keep stale values on API failure.
+        # Refresh live CoC data before restoring: the per-clan sync only refreshes pool players
+        # of tracked clans, and coc_role is memory-only (None after a restart), so th_level/
+        # current_clan_tag/coc_role can be stale or unset. The sync_roles_for_user() right
+        # after restore needs them. Best-effort: keep stale values on API failure.
         try:
             # force_fresh: this value is persisted as account state and drives the role sync
             # immediately below — a cached read could restore a stale clan/TH.
@@ -1255,6 +1254,7 @@ async def _link_player_to_user(
             target_entry["players"] = target_players
         target_players.append(unassigned_player)
 
+        pool_now_empty = False
         if unassigned_entry:
             unassigned_entry["players"] = [
                 p for p in unassigned_players
@@ -1262,14 +1262,17 @@ async def _link_player_to_user(
             ]
             if not unassigned_entry["players"]:
                 CACHE.user_accounts.pop("UNASSIGNED", None)
-                await CACHE.delete_user_account("UNASSIGNED")
+                pool_now_empty = True
             else:
                 CACHE.user_accounts["UNASSIGNED"] = unassigned_entry
-        
+
+        # New owner first, then the pool: a failure in between leaves the tag under both owners
+        # (reads resolve that, the startup cleanup removes the pool row), never under none.
         await CACHE.persist_user(account_tag)
-        # Also persist UNASSIGNED changes if the pool was modified
-        if "UNASSIGNED" in CACHE.user_accounts:
-            await CACHE.persist_user("UNASSIGNED")
+        if pool_now_empty:
+            await CACHE.delete_user_account("UNASSIGNED")
+        elif "UNASSIGNED" in CACHE.user_accounts:
+            await CACHE.remove_persisted_players("UNASSIGNED", [normalized_tag])
         if previous_owner_changed:
             fire_cwl_dm_reroute_after_ownership_change()
         from clashcontrol.i18n import t
@@ -2517,9 +2520,11 @@ async def unlink_player(user_id: str, player_tag: str) -> bool:
         if not (isinstance(p, dict) and p.get("player_tag", "") == player_tag)
     ]
     
-    # Save changes (write-through: persist both affected users)
+    # Save changes (write-through). The pool (new owner) first, so a failure in between leaves
+    # the tag under both owners rather than under none; only the moved row is written.
+    if not already_unassigned:
+        await CACHE.persist_players("UNASSIGNED", [player_to_remove])
     await CACHE.persist_user(user_id)
-    await CACHE.persist_user("UNASSIGNED")
 
     return True
 
@@ -2554,6 +2559,7 @@ async def unlink_all_players(user_id: str) -> int:
     }
 
     moved = 0
+    moved_to_pool: List[Dict[str, Any]] = []
     for player in players:
         if not isinstance(player, dict):
             continue
@@ -2562,13 +2568,15 @@ async def unlink_all_players(user_id: str) -> int:
             player["is_primary"] = False
             unassigned_entry["players"].append(player)
             unassigned_tags.add(player_tag)
+            moved_to_pool.append(player)
         moved += 1
 
     user_entry["players"] = []
 
-    # Save changes (write-through: persist both affected users, once, regardless of count)
+    # Save changes (write-through, one write per side regardless of count). The pool (new owner)
+    # first, writing only the moved rows; then the user's now-empty list.
+    await CACHE.persist_players("UNASSIGNED", moved_to_pool)
     await CACHE.persist_user(user_id)
-    await CACHE.persist_user("UNASSIGNED")
 
     return moved
 
@@ -2735,23 +2743,24 @@ async def restore_player_from_unassigned(
     ]
     
     # Clean up UNASSIGNED entry if empty
-    if not unassigned_entry["players"]:
+    pool_now_empty = not unassigned_entry["players"]
+    if pool_now_empty:
         CACHE.user_accounts.pop("UNASSIGNED", None)
-        await CACHE.delete_user_account("UNASSIGNED")
     else:
         CACHE.user_accounts["UNASSIGNED"] = unassigned_entry
-    
+
     user_entry["display_name"] = display_name
-    
-    # Save changes (write-through: persist affected users)
-    # Find the user_id that owns user_entry
+
+    # Save changes (write-through). New owner first, then the pool (only the moved row), so a
+    # failure in between leaves the tag under both owners rather than under none.
     for uid, udata in CACHE.user_accounts.items():
         if udata is user_entry:
             await CACHE.persist_user(uid)
             break
-    # Persist UNASSIGNED changes
-    if "UNASSIGNED" in CACHE.user_accounts:
-        await CACHE.persist_user("UNASSIGNED")
+    if pool_now_empty:
+        await CACHE.delete_user_account("UNASSIGNED")
+    elif "UNASSIGNED" in CACHE.user_accounts:
+        await CACHE.remove_persisted_players("UNASSIGNED", [player_tag])
     
     from clashcontrol.i18n import t
     player_name = unassigned_player.get("player_name", "Unknown")

@@ -11745,9 +11745,10 @@ class WarHistoryDB:
         if not deduped_players:
             return
 
-        # executemany, NOT a loop of execute(): each await is a full event-loop round-trip, and
-        # for discord_id="UNASSIGNED" this list is the whole unlinked-player pool (5,794 rows on
-        # PROD). See _ensure_clans_exist()'s docstring for the profiling that found this.
+        # executemany, NOT a loop of execute(): each await is a full event-loop round-trip, and a
+        # players list can be long (the UNASSIGNED pool has thousands of rows; it is normally
+        # written by upsert_user_players, but save_user must stay safe for it). See
+        # _ensure_clans_exist()'s docstring for the profiling that found this.
         # Atomicity is unchanged — the caller wraps this in BEGIN and rolls the whole thing back
         # on failure, so a batch that fails on one row behaves exactly as the per-row loop did
         # (including the "FOREIGN KEY" retry with null_clan_tags=True).
@@ -11800,9 +11801,9 @@ class WarHistoryDB:
         # (FK constraint on user_players.current_clan_tag -> clans.clan_tag)
         await self._write_lock.acquire()
         try:
-            # Bulk, NOT a loop over _ensure_clan_exists(): for discord_id="UNASSIGNED" this list
-            # is the entire unlinked-player pool (5,794 rows on PROD), and the per-tag version
-            # costs two event-loop round-trips each. See _ensure_clans_exist()'s docstring.
+            # Bulk, NOT a loop over _ensure_clan_exists(): a players list can hold thousands of
+            # tags (the UNASSIGNED pool), and the per-tag version costs two event-loop
+            # round-trips each. See _ensure_clans_exist()'s docstring.
             await self._ensure_clans_exist(
                 player.get("current_clan_tag")
                 for player in user_data.get("players", [])
@@ -11869,7 +11870,178 @@ class WarHistoryDB:
             raise
         finally:
             self._write_lock.release()
-    
+
+    async def upsert_user_players(
+        self, discord_id: str, display_name: str, players: List[Dict[str, Any]]
+    ) -> None:
+        """Insert or update only the given players of one owner, leaving every other row alone.
+
+        The row-level counterpart of save_user() for the UNASSIGNED pool, whose full
+        delete + re-insert would rewrite thousands of rows for one changed player (tracker #0166).
+        On conflict only player_name, verified, th_level, current_clan_tag and is_primary are
+        updated: the CWL preference columns are DB-owned (see _replace_user_players_rows), so the
+        dict's values are used only for a row that is new under this owner. id and added_at of an
+        existing row are kept. Creates the owner's `users` row if it is missing, without touching
+        an existing one.
+
+        Args:
+            discord_id: Owner of the rows (a Discord user id or "UNASSIGNED").
+            display_name: users.display_name, used only when the users row has to be created.
+            players: Player dicts as held in CACHE.user_accounts; a duplicate tag keeps the first.
+
+        Raises:
+            Exception: If the write fails for a reason other than a missing referenced clan
+                (FOREIGN KEY), which is retried once with current_clan_tag=NULL.
+        """
+        if not players:
+            return
+        await self._retry_on_locked(
+            lambda: self._upsert_user_players_impl(discord_id, display_name, players)
+        )
+
+    async def _upsert_user_players_impl(
+        self, discord_id: str, display_name: str, players: List[Dict[str, Any]]
+    ) -> None:
+        """Inner implementation of upsert_user_players (retry-wrapped by the caller)."""
+        await self._ensure_connection()
+        rows: List[Dict[str, Any]] = []
+        seen_tags: Set[str] = set()
+        for player in players:
+            tag = player.get("player_tag")
+            if not tag or tag in seen_tags:
+                continue
+            seen_tags.add(tag)
+            rows.append(player)
+        if not rows:
+            return
+
+        pref_cols = ", ".join(USER_PLAYER_CWL_PREF_COLUMNS)
+        placeholders = ", ".join("?" for _ in range(7 + len(USER_PLAYER_CWL_PREF_COLUMNS)))
+        sql = f"""
+            INSERT INTO user_players
+            (discord_id, player_tag, player_name, verified, th_level, current_clan_tag, is_primary,
+             {pref_cols})
+            VALUES ({placeholders})
+            ON CONFLICT(discord_id, player_tag) DO UPDATE SET
+                player_name = excluded.player_name,
+                verified = excluded.verified,
+                th_level = excluded.th_level,
+                current_clan_tag = excluded.current_clan_tag,
+                is_primary = excluded.is_primary
+        """
+
+        def _params(player: Dict[str, Any], null_clan_tags: bool) -> Tuple[Any, ...]:
+            return (
+                discord_id,
+                player["player_tag"],
+                player.get("player_name") or "Unknown",
+                1 if player.get("verified", False) else 0,
+                player.get("th_level"),
+                None if null_clan_tags else player.get("current_clan_tag"),
+                1 if player.get("is_primary", False) else 0,
+                *(
+                    player.get(col) if col == "cwl_default_preferred_league_rank"
+                    else (1 if player.get(col, False) else 0)
+                    for col in USER_PLAYER_CWL_PREF_COLUMNS
+                ),
+            )
+
+        await asyncio.to_thread(self._sync_write_fence)
+        await self._write_lock.acquire()
+        try:
+            await self._ensure_clans_exist(
+                str(p["current_clan_tag"]) for p in rows if p.get("current_clan_tag")
+            )
+            for null_clan_tags in (False, True):
+                await self._conn.execute("BEGIN")
+                try:
+                    await self._conn.execute(
+                        "INSERT INTO users (discord_id, display_name) VALUES (?, ?) "
+                        "ON CONFLICT(discord_id) DO NOTHING",
+                        (discord_id, display_name),
+                    )
+                    await self._conn.executemany(sql, [_params(p, null_clan_tags) for p in rows])
+                    await self._conn.commit()
+                    if null_clan_tags:
+                        logging.info(
+                            f"[DB-WRITE] FK recovery succeeded for upsert_user_players({discord_id}) "
+                            "— current_clan_tag cleared"
+                        )
+                    return
+                except Exception as e:
+                    await self._conn.rollback()
+                    if null_clan_tags or "FOREIGN KEY" not in str(e):
+                        logging.error(f"[DB-WRITE] upsert_user_players({discord_id}, {len(rows)} row(s)) failed: {e}")
+                        raise
+                    logging.warning(
+                        f"[DB-WRITE] Retrying upsert_user_players({discord_id}) with "
+                        "current_clan_tag=NULL (FK recovery)"
+                    )
+        finally:
+            self._write_lock.release()
+
+    async def delete_user_players(self, discord_id: str, player_tags: List[str]) -> None:
+        """Delete the given players of one owner; other owners' rows with the same tag stay.
+
+        The explicit counterpart of a removal from an owner's in-memory player list once that
+        owner is no longer saved by a full rewrite (tracker #0166). Deleting the last row does not
+        delete the `users` row.
+
+        Args:
+            discord_id: Owner of the rows.
+            player_tags: Tags to delete; duplicates and empty values are ignored.
+
+        Raises:
+            Exception: If the delete fails (the transaction is rolled back).
+        """
+        tags = list(dict.fromkeys(t for t in player_tags if t))
+        if not tags:
+            return
+        await self._retry_on_locked(lambda: self._delete_user_players_impl(discord_id, tags))
+
+    async def _delete_user_players_impl(self, discord_id: str, tags: List[str]) -> None:
+        """Inner implementation of delete_user_players (retry-wrapped by the caller)."""
+        await self._ensure_connection()
+        await asyncio.to_thread(self._sync_write_fence)
+        await self._write_lock.acquire()
+        try:
+            await self._conn.execute("BEGIN")
+            try:
+                for start in range(0, len(tags), 900):
+                    chunk = tags[start:start + 900]
+                    await self._conn.execute(
+                        "DELETE FROM user_players WHERE discord_id = ? AND player_tag IN "
+                        f"({', '.join('?' for _ in chunk)})",
+                        (discord_id, *chunk),
+                    )
+                await self._conn.commit()
+            except Exception as e:
+                await self._conn.rollback()
+                logging.error(f"[DB-WRITE] delete_user_players({discord_id}, {len(tags)} tag(s)) failed: {e}")
+                raise
+        finally:
+            self._write_lock.release()
+
+    def get_user_player_tags_sync(self, discord_id: str) -> Set[str]:
+        """Return the player tags stored under one owner (read-only, sync connection pool).
+
+        Args:
+            discord_id: Owner to read (e.g. "UNASSIGNED").
+
+        Returns:
+            The set of player_tag values in user_players for that owner.
+
+        Raises:
+            RuntimeError: If the database is not initialized.
+        """
+        if not self.db_path:
+            raise RuntimeError("Database not initialized. Call initialize() first.")
+        with self._sync_conn() as conn:
+            rows = conn.execute(
+                "SELECT player_tag FROM user_players WHERE discord_id = ?", (discord_id,)
+            ).fetchall()
+        return {r["player_tag"] for r in rows}
+
     async def delete_user(self, discord_id: str) -> None:
         """Delete user and all associated players (CASCADE) from database."""
         await self._ensure_connection()

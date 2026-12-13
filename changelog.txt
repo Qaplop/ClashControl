@@ -7,6 +7,18 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-13 (9)  Build 226.
+- Tracker #0166: the UNASSIGNED pool (~8.3k user_players rows) is no longer rewritten whole for a
+  single changed player. New db_manager.upsert_user_players / delete_user_players and CACHE
+  persist_players / remove_persisted_players write only the changed rows (CWL prefs, id and
+  added_at of other rows untouched). The update cycle (coc_cache) and the four command paths
+  (registration restore, unlink, unlink-all, restore_player_from_unassigned) use them; moves write
+  the new owner first. coc_role (memory-only, no DB column) no longer triggers a save, which removes
+  the full-pool save per tracked clan after every restart. New log lines: [POOL-WRITE] per cycle
+  (full must stay 0) and nightly [POOL-DRIFT] (memory vs DB). Plan:
+  plans/implemented/tracker-0166-unassigned-pool-targeted-writes.md. Deploy only after the #0163
+  Build 218 check (see the plan). Tests: full suite 4176 passed.
+
 2026-12-13 (8)  Build 225.
 - New check `repo_rules.py comments` (also in the pre-commit hook and CI): no comment block over
   20 lines in shipped .py files, and a changed file may not gain comment lines with a YYYY-MM-DD

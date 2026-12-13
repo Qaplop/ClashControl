@@ -400,6 +400,10 @@ class CacheManager:
         # skeleton entry with players=[] hard-deletes every linked account — exactly the
         # 2026-08-08 prod incident where a button click during startup wiped 5 links).
         self.users_loaded: bool = False
+        # UNASSIGNED-pool DB writes since the last take_pool_write_stats() (tracker #0166):
+        # "full" = whole-pool rewrites via persist_user("UNASSIGNED"), "targeted" = row-level
+        # writes, "rows" = rows written or deleted by targeted writes, "ms" = time in both.
+        self.pool_write_stats: Dict[str, float] = {"full": 0, "targeted": 0, "rows": 0, "ms": 0.0}
         # Notification state tracking to prevent duplicate war reminders
         self.notification_state: Dict[str, Dict[str, Any]] = {}  # war_id -> {"notified_players": {player_tag: {...}}}
         # Server configuration for role management, welcome message, and war notifications (guild_id -> config)
@@ -1434,11 +1438,120 @@ class CacheManager:
                 return
             
             # Immediately persist to database
+            _t0 = time.perf_counter()
             await self.db_manager.save_user(discord_id, user_data)  # type: ignore[union-attr]
+            if discord_id == "UNASSIGNED":
+                self.pool_write_stats["full"] += 1
+                self.pool_write_stats["ms"] += (time.perf_counter() - _t0) * 1000
             logging.debug(f"[DB-WRITE-THROUGH] Persisted user account: {discord_id}")
         except Exception as e:
             logging.error(f"[DB-WRITE-THROUGH] Failed to persist user account {discord_id}: {e}")
             raise
+
+    def _require_users_loaded(self, action: str) -> None:
+        """Refuse a user write-through before user accounts are loaded (see users_loaded).
+
+        Raises:
+            RuntimeError: While users_loaded is False.
+        """
+        if not self.users_loaded:
+            raise RuntimeError(
+                f"Refusing {action} before user accounts are loaded from DB "
+                "(write-through on an unloaded cache would overwrite real data)"
+            )
+
+    def _count_pool_write(self, discord_id: str, rows: int, started: float) -> None:
+        if discord_id == "UNASSIGNED":
+            self.pool_write_stats["targeted"] += 1
+            self.pool_write_stats["rows"] += rows
+            self.pool_write_stats["ms"] += (time.perf_counter() - started) * 1000
+
+    async def persist_players(self, discord_id: str, players: List[Dict[str, Any]]) -> None:
+        """Write-through for some players of one owner: upserts exactly these rows.
+
+        Use instead of persist_user() when only a few players of a large list changed (the
+        UNASSIGNED pool, tracker #0166). Pass the dicts held in user_accounts[discord_id]
+        ["players"]; rows of other players are not touched.
+
+        Args:
+            discord_id: Owner of the players.
+            players: The changed player dicts.
+
+        Raises:
+            RuntimeError: Before user accounts are loaded.
+            Exception: If the database write fails.
+        """
+        self._require_users_loaded(f"persist_players({discord_id})")
+        if not players:
+            return
+        display_name = str((self.user_accounts.get(discord_id) or {}).get("display_name") or discord_id)
+        _t0 = time.perf_counter()
+        try:
+            await self.db_manager.upsert_user_players(discord_id, display_name, players)  # type: ignore[union-attr]
+        except Exception as e:
+            logging.error(f"[DB-WRITE-THROUGH] Failed to persist {len(players)} player(s) of {discord_id}: {e}")
+            raise
+        self._count_pool_write(discord_id, len(players), _t0)
+
+    async def remove_persisted_players(self, discord_id: str, player_tags: List[str]) -> None:
+        """Write-through for players removed from an owner's in-memory list: deletes their rows.
+
+        Every removal from the UNASSIGNED pool list needs this call: the pool is not saved by a
+        full rewrite any more, so nothing else drops the row (tracker #0166).
+
+        Args:
+            discord_id: Owner the players were removed from.
+            player_tags: Tags of the removed players.
+
+        Raises:
+            RuntimeError: Before user accounts are loaded.
+            Exception: If the database delete fails.
+        """
+        self._require_users_loaded(f"remove_persisted_players({discord_id})")
+        if not player_tags:
+            return
+        _t0 = time.perf_counter()
+        try:
+            await self.db_manager.delete_user_players(discord_id, player_tags)  # type: ignore[union-attr]
+        except Exception as e:
+            logging.error(f"[DB-WRITE-THROUGH] Failed to delete {len(player_tags)} player(s) of {discord_id}: {e}")
+            raise
+        self._count_pool_write(discord_id, len(player_tags), _t0)
+
+    def take_pool_write_stats(self) -> Dict[str, float]:
+        """Return the UNASSIGNED-pool write counters since the last call and reset them."""
+        stats = dict(self.pool_write_stats)
+        self.pool_write_stats = {"full": 0, "targeted": 0, "rows": 0, "ms": 0.0}
+        return stats
+
+    async def check_unassigned_pool_drift(self) -> Optional[Tuple[int, int]]:
+        """Compare the UNASSIGNED pool's tags in memory with the DB and log any difference.
+
+        The pool is written row by row, so a code path that changes the in-memory pool without the
+        matching persist_players()/remove_persisted_players() call leaves memory and DB apart
+        (tracker #0166). Read-only: logs [POOL-DRIFT], a WARNING with sample tags if they differ.
+
+        Returns:
+            (db_only, mem_only) counts, or None when the DB or the user accounts are not loaded.
+        """
+        if self.db_manager is None or not self.users_loaded:
+            return None
+        mem_tags: Set[str] = {
+            str(p.get("player_tag"))
+            for p in (self.user_accounts.get("UNASSIGNED") or {}).get("players", [])
+            if isinstance(p, dict) and p.get("player_tag")
+        }
+        db_tags: Set[str] = await asyncio.to_thread(self.db_manager.get_user_player_tags_sync, "UNASSIGNED")
+        db_only, mem_only = sorted(db_tags - mem_tags), sorted(mem_tags - db_tags)
+        if db_only or mem_only:
+            logging.warning(
+                "[POOL-DRIFT] UNASSIGNED pool differs: db_only=%d mem_only=%d (db=%d mem=%d) "
+                "samples db_only=%s mem_only=%s",
+                len(db_only), len(mem_only), len(db_tags), len(mem_tags), db_only[:5], mem_only[:5],
+            )
+        else:
+            logging.info("[POOL-DRIFT] UNASSIGNED pool consistent (%d player(s))", len(db_tags))
+        return len(db_only), len(mem_only)
 
     async def delete_user_account(self, discord_id: str) -> None:
         """

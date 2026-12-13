@@ -35,6 +35,7 @@ async def test_unlink_all_moves_every_account_to_unassigned(monkeypatch: pytest.
 
     monkeypatch.setattr(CACHE, "user_accounts", {"111": {"players": _players(60)}})
     monkeypatch.setattr(CACHE, "persist_user", AsyncMock())
+    monkeypatch.setattr(CACHE, "persist_players", AsyncMock())
 
     count = await unlink_all_players("111")
 
@@ -55,13 +56,19 @@ async def test_unlink_all_persists_once_per_side_regardless_of_count(monkeypatch
 
     monkeypatch.setattr(CACHE, "user_accounts", {"111": {"players": _players(60)}})
     persist_mock = AsyncMock()
+    players_mock = AsyncMock()
     monkeypatch.setattr(CACHE, "persist_user", persist_mock)
+    monkeypatch.setattr(CACHE, "persist_players", players_mock)
 
     await unlink_all_players("111")
 
-    assert persist_mock.await_count == 2
-    persisted_ids = {call.args[0] for call in persist_mock.await_args_list}
-    assert persisted_ids == {"111", "UNASSIGNED"}
+    # One write per side: the pool gets the 60 moved rows in one row-level write (#0166).
+    persist_mock.assert_awaited_once_with("111")
+    players_mock.assert_awaited_once()
+    assert players_mock.await_args is not None
+    owner, moved = players_mock.await_args.args
+    assert owner == "UNASSIGNED"
+    assert {p["player_tag"] for p in moved} == {f"#P{i}" for i in range(60)}
 
 
 @pytest.mark.discord
@@ -109,12 +116,17 @@ async def test_unlink_all_dedupes_against_already_unassigned_tag(monkeypatch: py
         "UNASSIGNED": {"display_name": "UNASSIGNED", "players": [{"player_tag": "#P1", "player_name": "Player1"}]},
     })
     monkeypatch.setattr(CACHE, "persist_user", AsyncMock())
+    players_mock = AsyncMock()
+    monkeypatch.setattr(CACHE, "persist_players", players_mock)
 
     count = await unlink_all_players("111")
 
     assert count == 3
     unassigned_tags = [p["player_tag"] for p in CACHE.user_accounts["UNASSIGNED"]["players"]]
     assert sorted(unassigned_tags) == ["#P0", "#P1", "#P2"]  # no duplicate #P1
+    # The already-pooled #P1 is not written again.
+    assert players_mock.await_args is not None
+    assert [p["player_tag"] for p in players_mock.await_args.args[1]] == ["#P0", "#P2"]
 
 
 # ---------------------------------------------------------------------------

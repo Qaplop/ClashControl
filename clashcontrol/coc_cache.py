@@ -617,8 +617,11 @@ class CoCClanCache:
         """Apply the TH/clan-tag/name/role updates for one already-tracked player against a
         fresh clan-member API record. Shared by both branches of
         update_player_info_in_user_accounts() (DB-indexed lookup and the full-scan fallback) so
-        the field semantics can't drift between them. Returns (changed, new_name) — new_name is
-        set only when the name actually changed, for the caller's player_name_index propagation.
+        the field semantics can't drift between them. Returns (changed, new_name): changed is
+        True only when a field stored in user_players changed (TH, clan, name); coc_role is not a
+        DB column, so a role-only change updates memory and returns False (a pool save for it
+        would write nothing, and after a restart every role differs from None; tracker #0166).
+        new_name is set only when the name actually changed, for player_name_index propagation.
         """
         changed = False
         player_tag = player.get("player_tag")  # type: ignore[union-attr]
@@ -660,8 +663,7 @@ class CoCClanCache:
         _raw_name: Optional[str] = getattr(raw_member_role, "name", None) if raw_member_role else None
         new_coc_role: Optional[str] = ("coLeader" if _raw_name == "co_leader" else _raw_name) if _raw_name else None
         if old_coc_role != new_coc_role:
-            player["coc_role"] = new_coc_role
-            changed = True
+            player["coc_role"] = new_coc_role  # memory-only: role sync reads it, the DB has no column
             logging.debug(f"[USER-ACCOUNTS-UPDATE] {player_tag}: CoC role {old_coc_role} -> {new_coc_role}")
 
         return changed, new_name_out
@@ -711,7 +713,9 @@ class CoCClanCache:
 
         # Track changes
         changes_made = False
-        affected_user_ids: List[str] = []
+        # owner -> changed player dicts. The UNASSIGNED pool is saved row by row
+        # (persist_players); registered users keep the full save of their short list.
+        dirty: Dict[str, List[Dict[str, Any]]] = {}
         name_changes: List[tuple[str, str]] = []  # (player_tag, new_name) for index update
 
         # (user_id, player_dict, member) for already-tracked players in this clan's live roster,
@@ -793,8 +797,7 @@ class CoCClanCache:
             changed, new_name = self._apply_member_field_updates(player, member, clan_obj)
             if changed:
                 changes_made = True
-                if user_id not in affected_user_ids:
-                    affected_user_ids.append(user_id)
+                dirty.setdefault(user_id, []).append(player)
             if new_name is not None:
                 name_changes.append((str(player.get("player_tag")), new_name))  # type: ignore[union-attr]
 
@@ -809,8 +812,7 @@ class CoCClanCache:
                 f"(not in current member list) — clearing current_clan_tag"
             )
             changes_made = True
-            if user_id not in affected_user_ids:
-                affected_user_ids.append(user_id)
+            dirty.setdefault(user_id, []).append(player)
 
         # Any clan member this bot has never tracked in any account (registered or UNASSIGNED)
         # gets a brand-new UNASSIGNED-pool entry — the only way a never-linked player ends up
@@ -821,28 +823,33 @@ class CoCClanCache:
                 "UNASSIGNED", {"display_name": "UNASSIGNED", "players": []}
             )
             unassigned_players = unassigned_entry.setdefault("players", [])  # type: ignore[union-attr]
+            new_pool_players = dirty.setdefault("UNASSIGNED", [])
             for tag in new_tags:
                 member = clan_members[tag]
                 raw_role = getattr(member, "role", None)
                 raw_role_name = getattr(raw_role, "name", None) if raw_role else None
                 new_coc_role = ("coLeader" if raw_role_name == "co_leader" else raw_role_name) if raw_role_name else None
-                unassigned_players.append({
+                new_player: Dict[str, Any] = {
                     "player_tag": tag,
                     "player_name": member.name,  # type: ignore[attr-defined]
                     "verified": False,
                     "th_level": member.town_hall,  # type: ignore[attr-defined]
                     "current_clan_tag": clan_obj.tag,  # type: ignore[attr-defined]
                     "coc_role": new_coc_role,
-                })
+                }
+                unassigned_players.append(new_player)
+                new_pool_players.append(new_player)
                 logging.info(f"[USER-ACCOUNTS-UPDATE] {tag}: newly tracked from clan {clan_tag_str} (never seen before)")
             changes_made = True
-            if "UNASSIGNED" not in affected_user_ids:
-                affected_user_ids.append("UNASSIGNED")
 
-        # Save affected users (write-through: persist only changed users)
+        # Save changed rows (write-through). The pool gets a row-level upsert of exactly its
+        # changed players instead of a rewrite of every pool row (tracker #0166).
         if changes_made:
-            for uid in affected_user_ids:
-                await cache_manager.persist_user(uid)
+            for uid, changed_players in dirty.items():
+                if uid == "UNASSIGNED":
+                    await cache_manager.persist_players(uid, changed_players)
+                else:
+                    await cache_manager.persist_user(uid)
             logging.debug(f"[USER-ACCOUNTS-SAVE] Saved player info updates from {clan_obj.tag}")  # type: ignore[attr-defined]
 
         # Propagate name changes to player_name_index (DB)

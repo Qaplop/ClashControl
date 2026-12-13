@@ -2784,6 +2784,12 @@ async def run_nightly_maintenance_routine(db_mgr: Any, run_migration: bool, skip
                         logging.info(_census_line)
                 except Exception as _census_ex:
                     logging.warning(f"[HEAP-CENSUS] failed (non-fatal): {_census_ex}")
+            # The pool is written row by row (tracker #0166): log any memory/DB difference left
+            # by a code path that changed the pool without its write-through. Read-only.
+            try:
+                await CACHE.check_unassigned_pool_drift()
+            except Exception as _drift_ex:
+                logging.warning(f"[POOL-DRIFT] check failed (non-fatal): {_drift_ex}")
         except Exception as _gc_ex:
             logging.warning(f"[NIGHTLY-MAINTENANCE] GC refresh failed (non-fatal): {_gc_ex}")
 
@@ -3178,6 +3184,13 @@ async def periodic_main() -> None:
                 logging.info("[GC-STATS] since last cycle: %s", _gc_stats_delta())
                 return expired
             await asyncio.to_thread(_post_cycle_cleanup)
+            # UNASSIGNED-pool DB writes this cycle (tracker #0166): full should stay 0, targeted
+            # rows should match real pool changes.
+            _pool_writes = CACHE.take_pool_write_stats()
+            logging.info(
+                "[POOL-WRITE] since last cycle: full=%d targeted=%d rows=%d time=%.0fms",
+                _pool_writes["full"], _pool_writes["targeted"], _pool_writes["rows"], _pool_writes["ms"],
+            )
 
             # --- On-demand memory profiling (PROD-safe) ---
             # If an admin started a trace via /admin Memory Profile, take the

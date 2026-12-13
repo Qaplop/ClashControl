@@ -98,6 +98,7 @@ async def test_update_player_info_updates_and_persists_only_affected_users():
     )
 
     persist_user = AsyncMock()
+    persist_players = AsyncMock()
     cache_manager = SimpleNamespace(
         user_accounts={
             "111": {
@@ -110,6 +111,7 @@ async def test_update_player_info_updates_and_persists_only_affected_users():
             "222": {"players": [{"player_tag": "#P3", "player_name": "PlayerThree", "th_level": 12, "current_clan_tag": None}]},
         },
         persist_user=persist_user,
+        persist_players=persist_players,
         db_manager=None,
     )
 
@@ -124,4 +126,7 @@ async def test_update_player_info_updates_and_persists_only_affected_users():
     p1_unassigned = cache_manager.user_accounts["UNASSIGNED"]["players"][0]
     assert p1_unassigned["th_level"] == 16
     assert p1_unassigned["current_clan_tag"] == "#CLAN"
-    assert persist_user.await_args_list == [call("111"), call("UNASSIGNED")]
+    # Registered users keep the full save of their short list; the pool gets a row-level
+    # write of only its changed player (tracker #0166).
+    assert persist_user.await_args_list == [call("111")]
+    assert persist_players.await_args_list == [call("UNASSIGNED", [p1_unassigned])]

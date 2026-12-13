@@ -42,6 +42,8 @@ def _make_cache(**overrides) -> MagicMock:
     cache.get_clan_history = MagicMock(return_value=overrides.get("clan_history", []))
     cache.get_all_subscriptions_flat = MagicMock(return_value=overrides.get("subs_flat", {}))
     cache.persist_user = AsyncMock()
+    cache.persist_players = AsyncMock()
+    cache.remove_persisted_players = AsyncMock()
     cache.delete_user_account = AsyncMock()
     cache.get_clan_name = MagicMock(side_effect=lambda tag, default="": default)  # type: ignore[misc]
     return cache

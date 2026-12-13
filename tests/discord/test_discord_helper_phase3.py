@@ -14,6 +14,8 @@ class _Phase3Cache:
         self.clan_name_cache: Dict[str, Dict[str, Any]] = {}
         self.clan_families: Dict[str, Dict[str, Any]] = {}
         self.persist_user = AsyncMock()
+        self.persist_players = AsyncMock()
+        self.remove_persisted_players = AsyncMock()
 
     def get_clan_name(self, clan_tag: str, default: str = "Unknown") -> str:
         return self.clan_name_cache.get(clan_tag, {}).get("name", default)
@@ -151,5 +153,7 @@ async def test_unlink_player_moves_to_unassigned_and_persists(monkeypatch: pytes
     assert any(p["player_tag"] == "#P1" for p in unassigned_players)
     assert next(p for p in unassigned_players if p["player_tag"] == "#P1")["is_primary"] is False
 
-    cache.persist_user.assert_any_await("123")
-    cache.persist_user.assert_any_await("UNASSIGNED")
+    # Only the moved row is written to the pool, and the pool (new owner) goes first (#0166).
+    moved = next(p for p in unassigned_players if p["player_tag"] == "#P1")
+    cache.persist_players.assert_awaited_once_with("UNASSIGNED", [moved])
+    cache.persist_user.assert_awaited_once_with("123")

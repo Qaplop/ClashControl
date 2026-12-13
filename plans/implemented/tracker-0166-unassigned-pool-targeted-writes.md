@@ -1,8 +1,8 @@
 # Tracker #0166 — Stop rewriting the whole UNASSIGNED pool for single-player changes
 
-Status: plan written 2026-12-13 (Opus 5.5); **not implemented**. Do not start before Build 218 (#0163,
-UNASSIGNED-scan fix in the same function) has been validated on PROD (its #0163 test case: NON-GC
-stalls >= 1 s near 0 after 6 h). Ship this as its own build so the two changes stay attributable.
+Status: **implemented in Build 226** (2026-12-13, Opus 5.5), see section 7. Deploy it only after
+Build 218 (#0163, UNASSIGNED-scan fix in the same function) has been validated on PROD (its #0163 test
+case: NON-GC stalls >= 1 s near 0 after 6 h), as its own build so the two changes stay attributable.
 Priority context: performance priority 2 (update-cycle speed incl. DB writes). It does not block the event
 loop (the write runs in the aiosqlite thread), but it holds the SQLite write lock and rewrites ~8.3k rows.
 
@@ -169,7 +169,7 @@ path on PROD without changing data.
 3. coc_cache: `db_changed`/`mem_changed` split; per-owner dirty lists; pool via `persist_players`.
 4. QBdiscocmdshelper: the four command sites (table 2.3).
 5. Counter + `[POOL-DRIFT]` nightly check (2.4).
-6. Tests (section 4), changelog, `BOT_BUILD` bump, doc note in [clashcontrol/docs/DATABASE_ARCHITECTURE.md](../clashcontrol/docs/DATABASE_ARCHITECTURE.md)
+6. Tests (section 4), changelog, `BOT_BUILD` bump, doc note in [clashcontrol/docs/DATABASE_ARCHITECTURE.md](../../clashcontrol/docs/DATABASE_ARCHITECTURE.md)
    (its `user_players` section) about the pool's row-level write rule and that
    `coc_role` is memory-only.
 7. Manual test case on the tracker item before marking implemented. Owner deploys.
@@ -217,3 +217,25 @@ Run `.\run_tests.ps1 -Changed` while iterating, full `.\run_tests.ps1` before co
 * Pruning the pool (players who left all tracked clans long ago). It keeps growing; a retention rule is a
   product decision.
 * The same delete + re-insert for registered users (`added_at`/`id` churn) — harmless at their size.
+
+## 7. As implemented (Build 226)
+
+* As designed in sections 2-3, with these differences:
+  * `upsert_user_players(discord_id, display_name, players)` takes the display name for the case
+    where the `users` row has to be created (`INSERT ... ON CONFLICT DO NOTHING`, an existing row is
+    never touched). `get_user_player_tags_sync()` was added for the drift check.
+  * Step 0 (measuring the old path on DEV first) was not run: the bot is started by the owner, not
+    by an agent. The per-write cost comes from section 1.1's DEV measurement; the counter ships with
+    the fix and is logged once per cycle as `[POOL-WRITE] since last cycle: full=N targeted=M rows=R
+    time=Xms` (after `[CYCLE-CLEANUP]`), not in a 300 s window.
+  * Registered users keep `persist_user()` (2.2's "pool only").
+  * `unlink_player` / `unlink_all_players` now write the pool (new owner) before the user; before,
+    the user's row was removed first. Both restore paths write the new owner first and delete the
+    emptied pool only after that.
+* `[POOL-DRIFT]` runs in the nightly maintenance's GC block, after `[HEAP-CENSUS]`.
+* Tests: `tests/integration/test_db_user_players_targeted.py` (row-level proof via id/added_at,
+  CWL prefs, FK recovery, chunked delete), `tests/unit/test_unassigned_pool_writes.py` (role-only
+  change not persisted, one targeted write per clan, counters, drift check, write order), and the
+  existing coc_cache / unlink tests now assert the targeted calls.
+* PROD validation: see the tracker test cases.
+

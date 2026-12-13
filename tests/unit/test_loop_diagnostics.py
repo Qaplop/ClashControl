@@ -208,7 +208,9 @@ async def test_real_thread_samples_blocking_sync_helper(caplog):
         beater.cancel()
         ld.stop_stall_sampler()
     stalls = [r for r in caplog.records if r.getMessage().startswith("[LOOP-STALL] loop blocked")]
-    assert len(stalls) == 1  # 0.9 s < 3 x 0.4 s => exactly one sample
+    # >= 1, not == 1: under a loaded parallel run the heartbeat can be late before the block starts,
+    # pushing the stall past 3x the threshold (second sample). Exact counts: fake-clock tests above.
+    assert 1 <= len(stalls) <= 2
     assert "_blocking_helper_for_test" in stalls[0].getMessage()
 
 

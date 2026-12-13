@@ -650,6 +650,87 @@ class TestUpdatePlayerInfoDbIndexed:
 
         cm.persist_user.assert_not_awaited()
 
+    @pytest.mark.asyncio
+    async def test_large_unassigned_pool_updates_and_departures_via_index(self):
+        """tracker #0163: UNASSIGNED-owned members are found through a per-call tag index, not a
+        per-tag scan of the whole pool. Same results: field updates for current members,
+        departures cleared, untouched pool entries left alone."""
+        c = CoCClanCache()
+        cm = MagicMock()
+        cm.persist_user = AsyncMock()
+        pool = [
+            {"player_tag": f"#U{i}", "player_name": f"#U{i}", "th_level": 10,
+             "current_clan_tag": "#OTHER", "coc_role": "member"}
+            for i in range(5000)
+        ]
+        pool[4000].update(current_clan_tag="#CLAN1", th_level=12)   # still a member, TH changes
+        pool[4001].update(current_clan_tag="#CLAN1")                # departed
+        cm.user_accounts = {"UNASSIGNED": {"display_name": "UNASSIGNED", "players": pool}}
+        cm.db_manager.get_player_owners_for_tags_sync = MagicMock(return_value={"#U4000": "UNASSIGNED"})
+        cm.db_manager.get_player_owners_for_clan_sync = MagicMock(
+            return_value={"#U4000": "UNASSIGNED", "#U4001": "UNASSIGNED"})
+        clan_mock = MagicMock()
+        clan_mock.tag = "#CLAN1"
+        clan_mock.members = [self._make_member("#U4000", th=13)]
+
+        await c.update_player_info_in_user_accounts(clan_mock, cm)
+
+        assert pool[4000]["th_level"] == 13
+        assert pool[4001]["current_clan_tag"] is None
+        assert pool[3999]["current_clan_tag"] == "#OTHER" and pool[3999]["th_level"] == 10
+        cm.persist_user.assert_awaited_once_with("UNASSIGNED")
+
+    @pytest.mark.asyncio
+    async def test_duplicate_tag_in_owner_list_first_entry_wins(self):
+        """The index keeps the FIRST player dict per tag, exactly like the former next() scan."""
+        c = CoCClanCache()
+        cm = MagicMock()
+        cm.persist_user = AsyncMock()
+        first = {"player_tag": "#P1", "player_name": "#P1", "th_level": 14, "current_clan_tag": "#CLAN1"}
+        second = {"player_tag": "#P1", "player_name": "#P1", "th_level": 14, "current_clan_tag": "#CLAN1"}
+        cm.user_accounts = {"100": {"players": ["not-a-dict", first, second]}}
+        cm.db_manager.get_player_owners_for_tags_sync = MagicMock(return_value={"#P1": "100"})
+        cm.db_manager.get_player_owners_for_clan_sync = MagicMock(return_value={})
+        clan_mock = MagicMock()
+        clan_mock.tag = "#CLAN1"
+        clan_mock.members = [self._make_member("#P1", th=16)]
+
+        await c.update_player_info_in_user_accounts(clan_mock, cm)
+
+        assert first["th_level"] == 16 and second["th_level"] == 14
+
+    @pytest.mark.asyncio
+    async def test_owner_list_is_walked_once_per_call_not_once_per_member(self):
+        """Scaling guard (tracker #0163): 50 UNASSIGNED-owned members must cost ONE pass over the
+        pool, not 50. Counts iterations of the owner's players list."""
+        c = CoCClanCache()
+        cm = MagicMock()
+        cm.persist_user = AsyncMock()
+
+        class _CountingList(list):
+            iterations = 0
+
+            def __iter__(self):
+                type(self).iterations += 1
+                return super().__iter__()
+
+        tags = [f"#M{i}" for i in range(50)]
+        pool = _CountingList(
+            {"player_tag": t, "player_name": t, "th_level": 15, "current_clan_tag": "#CLAN1", "coc_role": "member"}
+            for t in tags
+        )
+        _CountingList.iterations = 0
+        cm.user_accounts = {"UNASSIGNED": {"display_name": "UNASSIGNED", "players": pool}}
+        cm.db_manager.get_player_owners_for_tags_sync = MagicMock(return_value={t: "UNASSIGNED" for t in tags})
+        cm.db_manager.get_player_owners_for_clan_sync = MagicMock(return_value={t: "UNASSIGNED" for t in tags})
+        clan_mock = MagicMock()
+        clan_mock.tag = "#CLAN1"
+        clan_mock.members = [self._make_member(t, th=15) for t in tags]
+
+        await c.update_player_info_in_user_accounts(clan_mock, cm)
+
+        assert _CountingList.iterations == 1
+
 
 # ---------------------------------------------------------------------------
 # update_player_info_in_user_accounts — per-clan_tag serialization (2026-08-21

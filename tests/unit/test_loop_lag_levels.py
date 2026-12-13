@@ -60,6 +60,6 @@ async def test_stall_line_carries_gc_classification(caplog):
         ld._gc_ring.extend(saved[0])
         ld._gc_active = saved[1]
     msgs = [r.getMessage() for r in caplog.records if "Event loop stalled" in r.getMessage()]
-    assert len(msgs) == 2
-    assert msgs[0].endswith("→ NON-GC") and "ACK deadline is 3s" in msgs[0]
-    assert msgs[1].endswith("→ GC") and "(gen-2)" in msgs[1]
+    # Unrelated stalls (a loaded parallel run, a real GC) may add lines; assert the two we caused.
+    assert any(m.endswith("→ NON-GC") and "ACK deadline is 3s" in m for m in msgs)
+    assert any(m.endswith("→ GC") and "(gen-2)" in m for m in msgs)

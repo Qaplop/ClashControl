@@ -756,6 +756,27 @@ class CoCClanCache:
         new_tags: List[str]
 
         if cache_manager.db_manager is not None:
+            # tag -> player dict per owner, built lazily and at most once per owner per call
+            # (tracker #0163). The previous per-tag `next(p for p in players ...)` was
+            # O(members x players-of-owner); for the "UNASSIGNED" owner that list is the whole
+            # unlinked pool (8,295 rows on 2026-12-12), so every subscribed clan's fetch did
+            # ~50 x 8k comparisons on the event loop with no await in between - measured
+            # 0.24 s for 40 clans on DEV, ~1-2 s on PROD, logged as a NON-GC [LOOP-LAG] stall
+            # once per cycle. First match wins, as with next().
+            _player_index: Dict[str, Dict[str, Dict[str, Any]]] = {}
+
+            def _find_player(discord_id: str, user_data: Dict[str, Any], tag: str) -> Optional[Dict[str, Any]]:
+                idx = _player_index.get(discord_id)
+                if idx is None:
+                    idx = {}
+                    for p in user_data.get("players", []):
+                        if isinstance(p, dict):
+                            p_tag = p.get("player_tag")
+                            if p_tag is not None and p_tag not in idx:
+                                idx[p_tag] = p
+                    _player_index[discord_id] = idx
+                return idx.get(tag)
+
             member_tags = list(clan_members.keys())
             owners_for_members, owners_for_clan = await asyncio.gather(
                 asyncio.to_thread(cache_manager.db_manager.get_player_owners_for_tags_sync, member_tags),
@@ -766,10 +787,7 @@ class CoCClanCache:
                 user_data = cache_manager.user_accounts.get(discord_id)
                 if not isinstance(user_data, dict):  # type: ignore[misc]
                     continue  # DB row present but in-memory cache lacks it — cache/DB drift, skip
-                player = next(
-                    (p for p in user_data.get("players", []) if isinstance(p, dict) and p.get("player_tag") == tag),
-                    None,
-                )
+                player = _find_player(discord_id, user_data, tag)
                 if player is None:
                     continue
                 member_updates.append((discord_id, player, clan_members[tag]))
@@ -780,10 +798,7 @@ class CoCClanCache:
                 user_data = cache_manager.user_accounts.get(discord_id)
                 if not isinstance(user_data, dict):  # type: ignore[misc]
                     continue
-                player = next(
-                    (p for p in user_data.get("players", []) if isinstance(p, dict) and p.get("player_tag") == tag),
-                    None,
-                )
+                player = _find_player(discord_id, user_data, tag)
                 if player is None or player.get("current_clan_tag") != clan_tag_str:
                     continue  # already changed since the DB snapshot — leave it alone
                 departure_candidates.append((discord_id, player))

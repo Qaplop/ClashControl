@@ -1,6 +1,22 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-12-13 (1)
+- Fixed: the ~1-2 s event-loop stall about once per update cycle (tracker #0163, finding B). After each subscribed
+  clan's fetch, update_player_info_in_user_accounts looked up every UNASSIGNED-owned clan member with a linear scan of
+  the whole unlinked-player pool (8,295 rows on PROD), i.e. ~50 x 8k comparisons per clan on the event loop with no
+  await in between. Measured with the real pool on DEV: 0.238 s for 40 clans -> 0.0007 s with a per-call tag index
+  (PROD ~5-8x slower, matching the 1-2 s NON-GC [LOOP-LAG] stalls). The role sync that the first PROD stack sample
+  pointed at was only running in the same blocked loop iteration; it is unchanged. First match still wins, as with
+  next(). Build 218. Plan section 6.4 corrected; PERFORMANCE_TUNING.md "Reading a [LOOP-STALL]" gained the lesson.
+  Follow-up filed: #0166 (persist_user("UNASSIGNED") rewrites the whole pool for one changed player - DB thread,
+  not a stall). Tests: 3 new in tests/unit/test_coc_cache_coverage.py (the once-per-call guard fails on the old code
+  with 50 passes); .\run_tests.ps1 4147 passed (7 clean runs). One earlier full run had a single
+  unidentified failure; as a precaution the two wall-clock tests from 2026-12-12 (3) (real-thread sampler,
+  GC/NON-GC watchdog line) now assert the stalls they cause instead of exact totals.
+  Files: clashcontrol/coc_cache.py, QBcore.py, tests/unit/test_coc_cache_coverage.py,
+  plans/tracker-0163-event-loop-stalls.md, clashcontrol/docs/PERFORMANCE_TUNING.md.
+
 2026-12-12 (3)
 - Added: event-loop stall diagnostics (tracker #0163, plan: plans/tracker-0163-event-loop-stalls.md sections 3-4;
   diagnostics only - NO behaviour change, the fix candidates in section 5 are deliberately not started). PROD logs

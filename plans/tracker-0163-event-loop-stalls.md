@@ -1,7 +1,8 @@
 # Tracker #0163 — Event-loop stalls: analysis and instrumentation design
 
 Status: analysis done (2026-12-12, Opus 5.5); instrumentation implemented in Build 217 (commit
-`d6a486b`, sections 3-4); first PROD evidence evaluated 2026-12-13 -> **section 6**. Fixes (section 5) not started.
+`d6a486b`, sections 3-4); first PROD evidence evaluated 2026-12-13 -> **section 6**. Finding B (NON-GC stalls) fixed in
+Build 218; GC fixes (F2/F3) not started.
 Priority context: Discord command responsiveness is priority 1 for performance work.
 Implementer: follow this plan section by section; do not start the "fix candidates" (section 5)
 before the instrumentation has produced PROD evidence and the owner has agreed on a fix.
@@ -315,44 +316,58 @@ Leads (not yet verified — do this first when starting the fix):
   (CWL caches hold ~220k objects = 9.2 % of the live set).
 * The second census (night of 12-13 -> 12-14) adds the per-type deltas — read those before deciding.
 
-### 6.4 Finding B: the NON-GC stalls are the per-clan role sync
+### 6.4 Finding B: the NON-GC stalls are the UNASSIGNED-pool scan after each clan fetch (corrected 2026-12-13)
 
-* All **143 of 143** NON-GC stalls >= 1 s (139 at 1-2 s, 4 at >= 2 s) have a
-  `[ROLE-SYNC] Clan ... synced N user(s)` line within +-5 log lines; of the 288 NON-GC stalls of
-  0.5-1 s, 168 do. Rate: ~10 per hour, i.e. about one per update cycle, steadily all night.
-* The only NON-GC stack (12-13 03:02:58, 2.1 s, `phase=raid-update`, gc=0.0 s):
+**First reading (wrong, kept for the record):** the stalls were attributed to the per-clan role sync,
+because
+
+* all **143 of 143** NON-GC stalls >= 1 s (139 at 1-2 s, 4 at >= 2 s) have a
+  `[ROLE-SYNC] Clan ... synced N user(s)` line within +-5 log lines (168 of the 288 at 0.5-1 s do),
+  ~10 per hour, about one per update cycle; and
+* the only NON-GC stack (12-13 03:02:58, 2.1 s, `phase=raid-update`, gc=0.0 s) was in role sync:
   ```
   task=Task-184372 coro=sync_roles_for_clan_members.<locals>._sync_one
     clashcontrol/guild_role_manager.py:567 assign_role_to_member   (`if role in member.roles:`)
-    discord/member.py:585 roles                                     (builds + sorts a Role list per call)
+    discord/member.py:585 roles
     discord/role.py:255 __lt__
   ```
-* Call path: `coc_cache.py:555` runs `sync_roles_for_clan_members()` after each clan fetch for every
-  guild that covers the clan; it gathers `_sync_one()` per registered user (semaphore 5) ->
-  `sync_roles_for_user()` -> per wanted/unwanted role `assign_role_to_member` / `remove_role_from_member`,
-  each of which evaluates `member.roles` (discord.py rebuilds and sorts the list on every access).
-* Many `[ROLE-SYNC] Clan` lines for different clans/guilds carry the **same timestamp** right after a
-  stall: the syncs of many clans finish together. Working hypothesis (to confirm before fixing): when the
-  member already has / lacks every role, none of these coroutines awaits real I/O, so a whole
-  `gather()` — across all concurrently-fetched clans — runs to completion inside ONE event-loop iteration.
-  The per-call cost is small; the stall is the sum with no yield point. One stack is not enough proof —
-  more samples will arrive (only stalls >= 2 s are sampled; most role-sync stalls are 1-2 s). For a
-  quicker answer, run with `LOOP_STALL_STACK_AFTER_S=1.0` on PROD for a few hours (env var, no code change).
-* Weekday check: this window was a raid weekend (`phase=raid-update` drives extra clan fetches). Re-count
-  on a Tue-Thu to see whether the rate is the same outside raid weekends.
+
+**Why that was wrong:** reading the whole role-sync path (`sync_roles_for_clan_members` ->
+`sync_roles_for_user` -> `_get_highest_coc_role_for_user` / `_get_clan_tags_for_user` /
+`get_guild_guest_clan_tags` / `assign|remove_role_from_member`) shows only per-user work over a handful
+of accounts and roles — milliseconds per cycle, not seconds. Role sync is merely scheduled
+(`coc_cache._schedule_role_sync_for_clan`) right AFTER the real culprit, for the same clans, so it runs
+inside the same blocked event-loop iteration and its log lines land next to every stall. **A stack sample
+shows where the loop is at the sample moment, not what consumed the time before it.**
+
+**Actual cause:** `coc_cache._update_player_info_in_user_accounts_locked()` runs after every subscribed
+clan's fetch. For each clan member that the DB says is owned by someone, it located that member's dict
+with `next(p for p in user_data["players"] if p["player_tag"] == tag)`. For owner `"UNASSIGNED"` that
+list is the whole unlinked-player pool — **8,295 of 8,647 `user_players` rows** (PROD backup
+2026-12-12) — so each clan cost ~50 x up to 8k comparisons with no `await` in between, and the clans
+fetched concurrently in one cycle ran back to back in one loop iteration. Measured with the real pool
+data on DEV (i9): **0.238 s for the 40 largest clans** with the linear scan vs **0.0007 s** with a tag
+index; PROD (Celeron, ~5-8x slower) -> ~1.2-1.9 s, matching the observed 1-2 s once per cycle. The pool
+only grows (5,794 rows in 2026-09), so the stall would have kept growing.
+
+**Fixed in Build 218 (2026-12-13):** a per-call, per-owner `tag -> player` index built lazily
+(one pass over each owner's list per call; first match wins, as with `next()`). Tests in
+`tests/unit/test_coc_cache_coverage.py::TestUpdatePlayerInfoDbIndexed` (5,000-player pool correctness,
+first-match semantics, and a guard that the owner list is walked once per call — 50 times before the fix).
+
+**Verify on PROD after deploy:** NON-GC `[LOOP-LAG]` stalls >= 1 s should drop from ~10/hour to near 0;
+the `[ROLE-SYNC]` correlation should disappear. If 1-2 s NON-GC stalls remain, lower
+`LOOP_STALL_STACK_AFTER_S` to 1.0 for a few hours to get stacks of them.
+
+**Related, not a stall:** every UNASSIGNED change also rewrites the whole pool via
+`persist_user("UNASSIGNED")` (delete + re-insert of ~8.3k rows, in the DB thread) -> tracker **#0166**.
 
 ### 6.5 What this changes in section 5
 
-* **F4 is now concrete (Finding B):** make role sync cheap and yielding —
-  1. compute `member.roles` (or better `set(member._roles)` / `member.get_role(id)`) **once** per user
-     sync and pass it down instead of re-evaluating it per role in `assign_role_to_member` /
-     `remove_role_from_member`;
-  2. skip users whose wanted/unwanted sets are already satisfied before creating tasks;
-  3. add an `await asyncio.sleep(0)` per user (or per N users) so one cycle's syncs cannot fill a single
-     loop iteration; and/or
-  4. run the per-clan syncs once per cycle (deduplicated per guild) instead of once per clan fetch.
-  Expected effect: removes ~10 stalls/hour of 1-2 s. They are under the 3 s ACK deadline, but they add up
-  with GC and are pure waste.
+* **F4 (Finding B) is done** — not the role-sync rework first proposed here, but the UNASSIGNED-scan
+  index in `_update_player_info_in_user_accounts_locked` (Build 218, see 6.4). The role-sync ideas
+  (computing `member.roles` once per user, yielding per user) are not needed unless new stacks show
+  role sync itself.
 * **F2/F3 are the lever for the >= 3 s stalls (Finding A).** Decide after the second census:
   if `dict` counts are dominated by `clan_name_cache`, F2 (untracked values) first; if the live set is
   stable and `collected` keeps growing with active wars, the cycle's war-object garbage is the target

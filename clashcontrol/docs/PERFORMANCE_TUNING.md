@@ -1020,6 +1020,13 @@ wait for PROD data).
 * `task=unknown` means the cross-thread task lookup failed; the stack is still valid.
 * A stack sample is a snapshot at ~2 s, not the start of the stall; a long stall with two samples showing the
   same frame is the strongest evidence.
+* **A stack shows where the loop IS, not what used the time.** Many ready callbacks run in ONE loop
+  iteration; the sample lands in whichever runs at that moment. #0163's first NON-GC stack pointed at role
+  sync, but the time went into the step scheduled just before it (a per-member linear scan of the ~8k-row
+  UNASSIGNED pool, fixed in Build 218). Before fixing a sampled function, check that its own cost can add up
+  to the stall: read the code path and time it on real data.
+* Pattern to avoid on the loop: a lookup inside a per-item loop that scans a list growing with the data
+  (`next(p for p in big_list if p[k] == x)` per member). Build a dict index once per call instead.
 
 ### Evaluating after a PROD run (2-3 days)
 

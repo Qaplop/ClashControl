@@ -36,7 +36,7 @@ if (-not $Serial) {
         $n = [Math]::Max(1, [Math]::Min($Workers, [Environment]::ProcessorCount))
         $parallel = @("-n", "$n", "--dist", "worksteal")
     } else {
-        Write-Host "pytest-xdist not installed - running serially (pip install -r requirements.txt)"
+        Write-Host "pytest-xdist not installed - running serially (pip install -r requirements-dev.txt)"
     }
 }
 

@@ -1,0 +1,412 @@
+{
+ "pyright": {
+  "QBdiscordcmds.py": {
+   "reportArgumentType": 1,
+   "reportCallIssue": 1,
+   "reportUnusedImport": 1
+  },
+  "clashcontrol/QBdiscocmdshelper.py": {
+   "reportArgumentType": 1
+  },
+  "clashcontrol/QBdiscocmdshelper_cwl.py": {
+   "reportArgumentType": 1
+  },
+  "clashcontrol/config_audit.py": {
+   "reportOptionalMemberAccess": 4,
+   "reportReturnType": 1
+  },
+  "clashcontrol/daily_log_summary.py": {
+   "reportArgumentType": 1
+  },
+  "clashcontrol/guild_presence.py": {
+   "reportUnnecessaryIsInstance": 2
+  },
+  "clashcontrol/sqlite_compat.py": {
+   "reportConstantRedefinition": 5
+  },
+  "clashcontrol/ui_clan_management.py": {
+   "reportUnnecessaryComparison": 2
+  },
+  "clashcontrol/web_bridge.py": {
+   "reportOptionalSubscript": 1
+  },
+  "tests/changed_tests.py": {
+   "reportOptionalMemberAccess": 1
+  },
+  "tests/discord/test_dm_me_and_whois_clan.py": {
+   "reportArgumentType": 1,
+   "reportAttributeAccessIssue": 2,
+   "reportCallIssue": 1,
+   "reportOperatorIssue": 3,
+   "reportOptionalMemberAccess": 2
+  },
+  "tests/discord/test_leaderboard_channel_permissions.py": {
+   "reportUnusedImport": 1
+  },
+  "tests/discord/test_maintenance_mode_db_access.py": {
+   "reportOptionalMemberAccess": 1
+  },
+  "tests/discord/test_member_clans_without_subscription.py": {
+   "reportAttributeAccessIssue": 5
+  },
+  "tests/discord/test_ui_cwl_roster.py": {
+   "reportOptionalMemberAccess": 2
+  },
+  "tests/discord/test_ui_tracker_items.py": {
+   "reportArgumentType": 12,
+   "reportAttributeAccessIssue": 1,
+   "reportOptionalMemberAccess": 2
+  },
+  "tests/unit/test_bot_permissions.py": {
+   "reportArgumentType": 12
+  },
+  "tests/unit/test_cache_manager_deep.py": {
+   "reportMissingTypeStubs": 1
+  },
+  "tests/unit/test_coc_http_response_cache.py": {
+   "reportAttributeAccessIssue": 2
+  },
+  "tests/unit/test_config_audit.py": {
+   "reportArgumentType": 148,
+   "reportGeneralTypeIssues": 2,
+   "reportOperatorIssue": 15,
+   "reportOptionalMemberAccess": 11
+  },
+  "tests/unit/test_cwl_start_at_for_season.py": {
+   "reportArgumentType": 1,
+   "reportReturnType": 1
+  },
+  "tests/unit/test_fts5_unavailable_fallback.py": {
+   "reportArgumentType": 17
+  },
+  "tests/unit/test_guild_presence.py": {
+   "reportArgumentType": 4,
+   "reportOptionalMemberAccess": 1
+  },
+  "tests/unit/test_history_wa_running_count.py": {
+   "reportOptionalSubscript": 3
+  },
+  "tests/unit/test_loop_diagnostics.py": {
+   "reportArgumentType": 1
+  },
+  "tests/unit/test_mem_diagnostics.py": {
+   "reportAttributeAccessIssue": 1,
+   "reportUnusedImport": 2
+  },
+  "tests/unit/test_nightly_maintenance_reindex_on_demand.py": {
+   "reportOptionalMemberAccess": 1,
+   "reportOptionalOperand": 1
+  },
+  "tests/unit/test_role_sync_refusal.py": {
+   "reportOperatorIssue": 2
+  },
+  "tests/unit/test_tutorial.py": {
+   "reportArgumentType": 3,
+   "reportCallIssue": 1,
+   "reportOperatorIssue": 4,
+   "reportOptionalMemberAccess": 4,
+   "reportOptionalSubscript": 11
+  }
+ },
+ "ruff": {
+  "ClashControl.py": {
+   "ASYNC230": 1,
+   "ASYNC240": 1,
+   "B023": 9,
+   "B904": 2,
+   "B905": 1,
+   "F541": 5,
+   "F821": 4
+  },
+  "QBcsvhandling.py": {
+   "F541": 1
+  },
+  "QBdiscordcmds.py": {
+   "B905": 1,
+   "F401": 6,
+   "F541": 4
+  },
+  "QBhelperfunctions.py": {
+   "ASYNC230": 3,
+   "ASYNC240": 3,
+   "B007": 2,
+   "B023": 1,
+   "B904": 11,
+   "B905": 6,
+   "F401": 1,
+   "F541": 3
+  },
+  "QBwarsim.py": {
+   "B905": 1
+  },
+  "clashcontrol/QBdiscocmdshelper.py": {
+   "B007": 2,
+   "B023": 3,
+   "F541": 5,
+   "F811": 4
+  },
+  "clashcontrol/QBdiscocmdshelper_admin_command.py": {
+   "F541": 5
+  },
+  "clashcontrol/cache_manager.py": {
+   "B904": 6
+  },
+  "clashcontrol/chart_clans_per_league.py": {
+   "B905": 1
+  },
+  "clashcontrol/chart_player_report.py": {
+   "B905": 17
+  },
+  "clashcontrol/coc_health.py": {
+   "B904": 2,
+   "F841": 1
+  },
+  "clashcontrol/db_manager.py": {
+   "ASYNC240": 1,
+   "ASYNC251": 1,
+   "B904": 1,
+   "F541": 3
+  },
+  "clashcontrol/emojis.py": {
+   "ASYNC230": 1
+  },
+  "clashcontrol/formatting.py": {
+   "B905": 1
+  },
+  "clashcontrol/guild_role_manager.py": {
+   "B905": 2
+  },
+  "clashcontrol/import_clashperk_userlist.py": {
+   "B904": 2
+  },
+  "clashcontrol/mcp/tracker_mcp.py": {
+   "ASYNC230": 2
+  },
+  "clashcontrol/mem_diagnostics.py": {
+   "B905": 1
+  },
+  "clashcontrol/scripts/all_players_leaderboard.py": {
+   "ASYNC230": 1,
+   "ASYNC240": 2,
+   "F811": 4
+  },
+  "clashcontrol/scripts/analyze_cwl_rounds.py": {
+   "F541": 1
+  },
+  "clashcontrol/scripts/audit_cwl_league_rank.py": {
+   "B007": 1
+  },
+  "clashcontrol/scripts/check_translation_files.py": {
+   "F541": 4
+  },
+  "clashcontrol/scripts/cleanup_translation_keys.py": {
+   "F541": 2
+  },
+  "clashcontrol/scripts/debug_war_api.py": {
+   "ASYNC230": 2,
+   "ASYNC240": 4,
+   "ASYNC250": 1,
+   "F541": 2
+  },
+  "clashcontrol/scripts/harvest_cwl_war_tags.py": {
+   "ASYNC230": 2,
+   "ASYNC240": 2,
+   "B905": 1,
+   "F541": 1
+  },
+  "clashcontrol/scripts/recover_cwl_war.py": {
+   "ASYNC230": 1,
+   "ASYNC240": 2,
+   "ASYNC250": 2
+  },
+  "clashcontrol/scripts/recover_missing_cwl_history.py": {
+   "F541": 1
+  },
+  "clashcontrol/scripts/repair_history_schema_drift.py": {
+   "B905": 1
+  },
+  "clashcontrol/scripts/verify_all_cwl_history.py": {
+   "ASYNC230": 4,
+   "ASYNC240": 2,
+   "ASYNC250": 1,
+   "F541": 13
+  },
+  "clashcontrol/ui_clan_management.py": {
+   "ASYNC109": 1,
+   "F541": 16,
+   "F841": 3
+  },
+  "clashcontrol/ui_registration.py": {
+   "B905": 1,
+   "F401": 1,
+   "F811": 30
+  },
+  "clashcontrol/ui_tracker.py": {
+   "ASYNC240": 1
+  },
+  "clashcontrol/war_notifications.py": {
+   "B904": 3
+  },
+  "clashcontrol/web_bridge.py": {
+   "ASYNC240": 3
+  },
+  "tests/discord/test_leaderboard_channel_permissions.py": {
+   "F401": 1
+  },
+  "tests/discord/test_ui_clan_management_unlink_confirm.py": {
+   "B009": 1
+  },
+  "tests/discord/test_ui_common.py": {
+   "B009": 3
+  },
+  "tests/discord/test_ui_cwl_roster.py": {
+   "ASYNC110": 1,
+   "B009": 1
+  },
+  "tests/discord/test_ui_double_click_guards.py": {
+   "B009": 5
+  },
+  "tests/discord/test_ui_registration_unlink_all.py": {
+   "B009": 1
+  },
+  "tests/discord/test_ui_registration_unlink_confirm.py": {
+   "B009": 1
+  },
+  "tests/discord/test_whois_parallel_fetch.py": {
+   "ASYNC109": 1
+  },
+  "tests/integration/test_coc_cache_failures.py": {
+   "B009": 1
+  },
+  "tests/integration/test_web_bridge_tracker.py": {
+   "ASYNC230": 1
+  },
+  "tests/unit/test_admin_command_phase5.py": {
+   "F401": 5,
+   "F811": 4
+  },
+  "tests/unit/test_admin_format_phase5.py": {
+   "F401": 4
+  },
+  "tests/unit/test_application_emojis.py": {
+   "B023": 1
+  },
+  "tests/unit/test_bench_emoji_consistency.py": {
+   "B023": 1
+  },
+  "tests/unit/test_cache_coc_metadata_phase5.py": {
+   "F401": 1
+  },
+  "tests/unit/test_cache_manager_async.py": {
+   "F401": 2
+  },
+  "tests/unit/test_cache_manager_coverage.py": {
+   "F401": 3
+  },
+  "tests/unit/test_cache_manager_phase5.py": {
+   "B017": 4,
+   "F401": 4
+  },
+  "tests/unit/test_cache_writethrough_phase5.py": {
+   "F401": 2
+  },
+  "tests/unit/test_coc_cache_coverage.py": {
+   "F401": 1
+  },
+  "tests/unit/test_csv_handling_edges.py": {
+   "B009": 1
+  },
+  "tests/unit/test_cwl_bench_status.py": {
+   "B009": 3
+  },
+  "tests/unit/test_cwl_helpers.py": {
+   "F401": 3
+  },
+  "tests/unit/test_db_errors_phase5.py": {
+   "B017": 1,
+   "F401": 5
+  },
+  "tests/unit/test_db_manager_async.py": {
+   "F401": 4
+  },
+  "tests/unit/test_db_manager_async_phase5.py": {
+   "F401": 8
+  },
+  "tests/unit/test_db_manager_crud_phase5.py": {
+   "F401": 6
+  },
+  "tests/unit/test_db_manager_sync.py": {
+   "F401": 6
+  },
+  "tests/unit/test_db_manager_sync_phase5.py": {
+   "F401": 2
+  },
+  "tests/unit/test_discocmdshelper_async.py": {
+   "F401": 4,
+   "F841": 2
+  },
+  "tests/unit/test_discocmdshelper_coverage.py": {
+   "F401": 2
+  },
+  "tests/unit/test_discocmdshelper_phase5.py": {
+   "F401": 7
+  },
+  "tests/unit/test_final_push_phase5.py": {
+   "B017": 4,
+   "F401": 9
+  },
+  "tests/unit/test_guild_role_manager_coverage.py": {
+   "F401": 5
+  },
+  "tests/unit/test_guild_role_manager_phase5.py": {
+   "F401": 7
+  },
+  "tests/unit/test_health_coverage.py": {
+   "F401": 3
+  },
+  "tests/unit/test_helperfunctions_deep.py": {
+   "F401": 7
+  },
+  "tests/unit/test_helperfunctions_extended.py": {
+   "F401": 4
+  },
+  "tests/unit/test_history_retention_cutoff.py": {
+   "B905": 2
+  },
+  "tests/unit/test_i18n_coverage.py": {
+   "F401": 1
+  },
+  "tests/unit/test_loop_lag_levels.py": {
+   "ASYNC251": 4
+  },
+  "tests/unit/test_mem_diagnostics.py": {
+   "F401": 2
+  },
+  "tests/unit/test_repair_history_schema_drift.py": {
+   "ASYNC240": 2
+  },
+  "tests/unit/test_tracker_0150_followups.py": {
+   "B904": 1
+  },
+  "tests/unit/test_tracker_mcp.py": {
+   "ASYNC230": 1,
+   "ASYNC240": 2
+  },
+  "tests/unit/test_war_notif_helpers_phase5.py": {
+   "F401": 4
+  },
+  "tests/unit/test_war_notifications_coverage.py": {
+   "F401": 3
+  },
+  "tests/unit/test_war_notifications_deep.py": {
+   "F401": 6
+  },
+  "tests/unit/test_war_save_notify_phase5.py": {
+   "F401": 6,
+   "F811": 1
+  },
+  "tools/checks/static_baseline.py": {
+   "B904": 1
+  }
+ }
+}

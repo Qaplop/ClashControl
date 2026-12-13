@@ -1,6 +1,26 @@
 Change-Log: (The markers like "2026-03-08" are dates, so DON'T count them up but always use TODAY as the correct marker and always add the latest chang to the TOP of the file )
 ===========
 
+2026-12-13 (3)  Build 220.
+- Fixed: _move_to_archive() turned any failure before its archive_dir assignment (the QBcsvhandling
+  import, the shard lookup) into an UnboundLocalError instead of WarProcessingError; the hidden
+  `# type: ignore[possibly-unbound]` is gone. This was also the long-standing "1 random failure" in
+  the parallel suite: test_permission_error_raises failed whenever it was the first test in its xdist
+  worker to import QBcsvhandling (module-level os.makedirs under the test's patch).
+- CI (.github/workflows/test.yml) now runs the WHOLE suite (`-m "not live and not e2e"`, as
+  run_tests.ps1 does) instead of the 1,306 marker-selected tests (31%), enforces pyproject's coverage
+  floor (70%; was overridden to 0), and adds a `checks` job: pyright strict + ruff as a ratchet
+  (tools/checks/static_baseline.py; the 725 existing findings are frozen in static_baseline.json and
+  only NEW ones fail). ruff is lint-only (E9, F, B, ASYNC) - no formatter.
+- requirements.txt is runtime-only now (pytest & co. no longer installed on PROD by it; orjson pinned
+  ==3.13.0); test and lint tools moved to the new requirements-dev.txt (includes requirements.txt).
+  DEV machine: `pip install -r requirements-dev.txt`.
+- Removed clashcontrol/scripts/scan_archive_states.py (one-off 2026-04 diagnostic for the premature
+  archiving incident; nothing referenced it).
+- Stale comments fixed in ClashControl.py: the GC-visibility block no longer describes the withdrawn
+  per-cycle gc.collect(1), and the nightly GC sweep comment no longer claims commands are blocked
+  (db_maintenance_mode is already cleared when it runs).
+
 2026-12-13 (2)  Build 219.
 - Changed (Rule 16 scrub, no behaviour change in the bot): removed real hardware/vendor/NAS-OS names and real
   PROD paths from code comments (ClashControl.py, QBwarsim.py, config.py, db_manager.py, mem_diagnostics.py,

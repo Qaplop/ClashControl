@@ -12,7 +12,7 @@ heuristic (no coverage database, nothing to go stale):
 * the *guard* tests (they scan or parse the whole source tree, e.g. "no raw SQL in the UI layer",
   command payload limits, translation key coverage) are ALWAYS included, because any edit can break
   them without touching their own imports;
-* changes that can affect everything (conftest, builders, pyproject.toml, requirements.txt,
+* changes that can affect everything (conftest, builders, pyproject.toml, requirements*.txt,
   run_tests.ps1, this file) or a changed source file nothing mentions fall back to the FULL suite.
 
 Run as ``python tests/changed_tests.py [--since REF]``: prints the selected test files separated by
@@ -38,6 +38,7 @@ RUN_EVERYTHING = (
     "tests/changed_tests.py",
     "pyproject.toml",
     "requirements.txt",
+    "requirements-dev.txt",
     "run_tests.ps1",
 )
 

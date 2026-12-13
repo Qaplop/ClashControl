@@ -3,36 +3,39 @@ name: ClashControl Tests
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  smoke:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    env:
-      NO_COC_API: "true"
-      DISCORD_TOKEN: "ci-dummy-token"
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: '3.14'
-          cache: 'pip'
-
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      - name: Run offline smoke
-        run: python -m pytest -m "smoke" -x -q --tb=short
-
-  full-offline:
+  # Repo rules and static analysis. pyright/ruff are ratchets: only findings beyond
+  # tools/checks/static_baseline.json fail (see AGENTS.md, "Automated checks").
+  checks:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: smoke
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the BOT_BUILD check diffs against the push's base commit
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.14'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: pyright + ruff (no new findings)
+        run: python tools/checks/static_baseline.py
+
+  # The whole suite, as .\run_tests.ps1 runs it locally (everything except live/e2e),
+  # with the coverage floor from pyproject.toml enforced.
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       NO_COC_API: "true"
       DISCORD_TOKEN: "ci-dummy-token"
@@ -45,15 +48,13 @@ jobs:
           cache: 'pip'
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements-dev.txt
 
-      - name: Run offline full (smoke + integration + discord)
-        run: python -m pytest -m "smoke or integration or discord" --tb=short
-
-      - name: Coverage (informational)
-        run: python -m pytest -m "smoke or integration or discord" --cov --cov-report=term-missing --cov-report=xml --cov-fail-under=0
+      - name: Full offline suite with coverage gate
+        run: python -m pytest -m "not live and not e2e" -n auto --tb=short --cov --cov-report=term --cov-report=xml
 
       - name: Upload coverage.xml
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         # The artifact is informational, so a flaky upload must not fail the run.
         # actions/upload-artifact#560: FinalizeArtifact intermittently returns a 403

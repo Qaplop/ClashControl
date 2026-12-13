@@ -44,7 +44,7 @@ typeCheckingMode = "strict"
 pythonVersion = "3.14"
 venvPath = "."
 venv = "venv"
-exclude = ["venv", "data", "archive", "archive_old", "__pycache__", ".claude", ".workspace_tools", "**/node_modules", "**/.*"]
+exclude = ["venv", "data", "archive", "archive_old", "__pycache__", ".claude", ".workspace_tools", "pgbench_tools", "**/node_modules", "**/.*"]
 
 # The "unknown type propagated from an untyped source" rule family is turned off project-wide.
 # Two untyped sources dominate here: (1) unittest.mock objects (MagicMock/AsyncMock) throughout
@@ -96,3 +96,14 @@ reportPrivateUsage = "none"
 # comes up again — this relaxation just stops the framework-dispatch half from being reported
 # as if it were.
 reportUnusedFunction = "none"
+
+[tool.ruff]
+# Lint only — no formatter (a one-shot reformat would collide with parallel work on the tree).
+target-version = "py314"
+extend-exclude = ["data", "archive", "archive_old", "pgbench_tools", "activity", "tracker", "artwork"]
+
+[tool.ruff.lint]
+# Curated for bugs, not style: syntax errors, pyflakes, bugbear, async-blocking calls.
+# Existing findings are frozen in tools/checks/static_baseline.json; CI fails only on NEW ones
+# (python tools/checks/static_baseline.py). Fix one, then run it with --update to lower the bar.
+select = ["E9", "F", "B", "ASYNC"]

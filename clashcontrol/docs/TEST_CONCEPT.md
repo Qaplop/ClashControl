@@ -31,7 +31,7 @@ tests" content that was duplicated across §7/§14/old-§15 into one canonical �
 | **aiosqlite** (already installed) | In-memory `:memory:` databases for db_manager tests |
 | **discord.py** (already used by the bot) | Live smoke: connect to DEV guild, send messages to test channel, fetch history for assertions |
 
-Note: `pytest`, `pytest-asyncio`, and `pytest-cov` are already included in `requirements.txt`.
+Note: the test tools (`pytest`, `pytest-asyncio`, `pytest-cov`, `pytest-xdist`) and the static checkers (`pyright`, `ruff`) are in `requirements-dev.txt`, which includes `requirements.txt`. PROD installs only `requirements.txt`.
 
 ---
 
@@ -505,9 +505,20 @@ Deferred / optional:
 
 By default, CI runs without real Discord/CoC credentials. `live` tests are excluded from CI.
 
-See `.github/workflows/test.yml` for the authoritative CI configuration. Current CI runs:
-- `smoke`: `python -m pytest -m "smoke" -x -q --tb=short`
-- `full-offline`: `python -m pytest -m "smoke or integration or discord" --tb=short` (+ coverage as informational)
+See `.github/workflows/test.yml` for the authoritative CI configuration. Current CI runs
+(since 2026-12-13; before that CI ran only the ~1,300 marker-selected tests, a third of the suite):
+- `checks`: `python tools/checks/static_baseline.py` (pyright strict + ruff, ratchet against
+  `tools/checks/static_baseline.json`: only NEW findings fail) and `python tools/checks/repo_rules.py`.
+- `tests`: the whole suite exactly as `.\run_tests.ps1` runs it locally,
+  `python -m pytest -m "not live and not e2e" -n auto --cov`, with the coverage floor from
+  `pyproject.toml` (`fail_under`) enforced.
+
+**Order-dependent failures under `-n auto`.** A test that passes in its file but fails "randomly"
+in the full parallel run usually depends on which modules its xdist worker has already imported.
+Classic case (2026-12-13): a test patched `os.makedirs` to raise, and the code under test
+imported `QBcsvhandling`, whose module level calls `os.makedirs` — so the failure depended on
+whether an earlier test in the same worker had imported it already. Reproduce by running the
+single test alone (`pytest path::Class::test`); fix the code or the patch scope, not with retries.
 
 ---
 

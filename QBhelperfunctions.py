@@ -6319,6 +6319,9 @@ def _archive_and_log_war_file(json_file_path: str, history_changed: bool = False
 
 def _move_to_archive(war_file: str, archive_set: Optional[Set[str]] = None) -> None:
     """Move war file to archive directory. Helper for manage_war_files()."""
+    # Bound before the try: the import or the shard lookup can fail first, and the error
+    # context below must not turn that into an UnboundLocalError.
+    archive_dir: Optional[str] = None
     try:
         import QBcsvhandling as _qbc_shard
         _basename = os.path.basename(war_file)
@@ -6335,7 +6338,7 @@ def _move_to_archive(war_file: str, archive_set: Optional[Set[str]] = None) -> N
     except Exception as ex:
         raise WarProcessingError(
             f"Failed to move {os.path.basename(war_file)} to archive: {ex}",
-            context={"file": os.path.basename(war_file), "archive_dir": archive_dir}  # type: ignore[possibly-unbound]
+            context={"file": os.path.basename(war_file), "archive_dir": archive_dir}
         )
 
 

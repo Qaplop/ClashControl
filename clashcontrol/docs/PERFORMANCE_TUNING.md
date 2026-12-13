@@ -436,7 +436,7 @@ it. Only the nightly maintenance window is genuinely free, because `db_maintenan
 already blocks Discord commands. Relocating a stall is not the same as removing one.
 *(Caveat, 2026-12-13: `nightly_db_maintenance()` clears `db_maintenance_mode` before it
 returns, so the nightly GC sweep in `run_nightly_maintenance_routine()` actually runs with
-commands unblocked; the code comment there still claims otherwise.)*
+commands unblocked.)*
 
 **Freezing is the wrong tool for churn.** `gc.freeze()` is excellent for the large static
 caches — it makes a full collect measurably free (0.056s -> 0.000s over 1M objects), which is

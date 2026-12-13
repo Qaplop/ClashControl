@@ -116,7 +116,8 @@ A powerful, modular Discord bot designed for Clash of Clans clan management, fea
 
 4. **Install dependencies**
    ```bash
-   pip install -r requirements.txt
+   pip install -r requirements.txt        # runtime only (what PROD needs)
+   pip install -r requirements-dev.txt    # DEV machine: adds pytest, pyright, ruff
    ```
 
 5. **Configure environment**
@@ -255,6 +256,7 @@ ClashControl/
 ├── QBcsvhandling.py       # JSON war data loading and file management
 ├── QBwarsim.py            # War simulation and probability calculations
 ├── requirements.txt       # Python dependencies
+├── requirements-dev.txt   # + test/lint tooling (DEV machine and CI)
 ├── clashcontrol/
 │   ├── cache_manager.py   # In-memory cache manager (CACHE) with write-through DB persistence
 │   ├── db_manager.py      # SQLite database operations (WarHistoryDB, 22 tables)

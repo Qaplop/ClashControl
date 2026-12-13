@@ -94,14 +94,12 @@ for _h in handlers:
     _h.addFilter(_AutocompleteExpiredInteractionFilter())
 
 # --- Automatic-GC pause visibility -----------------------------------------
-# The end of every update cycle already runs a scoped gc.collect(1) instead of
-# a full sweep (see Pitfall 16 / copilot-instructions.md) precisely because a
-# full generation-2 collection walks the entire long-lived CACHE object graph
+# A full generation-2 collection walks the entire long-lived CACHE object graph
 # (hundreds of thousands to millions of objects in PROD: clan_name_cache,
 # coc_clan_cache, etc.) and, being a single atomic C call, freezes the
 # WHOLE process — every thread, including the event loop — for its duration.
-# That fix only covers the *explicit* end-of-cycle call. CPython's automatic
-# generational collector is never disabled in this codebase and still runs
+# CPython's automatic generational collector is enabled (see the [GC-POLICY]
+# block near the startup gc.freeze() and PERFORMANCE_TUNING.md) and runs
 # gen-2 sweeps on its own allocation-threshold schedule, including in the
 # middle of Phase-1's concurrent API-response churn. Such a pause previously
 # produced zero log output during the freeze and then, once the GIL was
@@ -2834,9 +2832,10 @@ async def run_nightly_maintenance_routine(db_mgr: Any, run_migration: bool, skip
         # reclaim path. Automatic collection is enabled again (see the [GC-POLICY] block near
         # the startup gc.freeze()), so CPython reclaims continuously and this exists to catch
         # anything that policy misses, and to give a measured full-sweep datapoint per day.
-        # This window is the right home for a multi-second pause because db_maintenance_mode
-        # already blocks Discord commands; the update cycle's sleep window is NOT a substitute
-        # (the bot is idle then, which is when users are most likely to be interacting).
+        # NOTE: this runs AFTER nightly_db_maintenance() has cleared db_maintenance_mode, so
+        # Discord commands are NOT blocked during this sweep; its pause is visible to users.
+        # It still belongs in this low-traffic window rather than the update cycle's sleep
+        # window (the bot is idle then, which is when users are most likely to be interacting).
         #
         # NO LONGER unfreeze()/re-freeze() (2026-09-08, tracker #0106). It used to do
         # unfreeze -> collect -> collect -> freeze, and the re-freeze was the problem:

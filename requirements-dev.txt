@@ -1,0 +1,8 @@
+# DEV/CI tooling on top of the runtime dependencies. PROD installs only requirements.txt.
+-r requirements.txt
+pytest==9.2.0
+pytest-asyncio==1.5.0
+pytest-cov==7.1.0
+pytest-xdist==3.9.0
+pyright==1.1.414
+ruff==0.17.7

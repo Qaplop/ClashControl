@@ -261,7 +261,11 @@ cache only earns its memory when something asks the same question twice inside i
 ## Profiling Phase-1 (2026-09-04, build 10): profile the COLD cycle and the WARM cycle — they are different bottlenecks
 
 `PROFILE_PHASE1=<n>` wraps Phase-1's `asyncio.gather` in `cProfile` for the next *n* cycles,
-then self-disarms. Set it to **at least 2**. The first cycle after a restart and the steady
+then self-disarms. It is read once at startup from the bot's `.env` (`ClashControl.py` loads it
+with `override=True`, so `.env` wins over the shell), so it needs a restart, and the line must be
+removed (or set to 0) before the **next** restart, or that restart profiles again. Output per
+profiled cycle: `data/logs/phase1_profile_<stamp>.{prof,txt}` plus `[PHASE1-PROFILE]` lines in
+the main log. Set it to **at least 2**. The first cycle after a restart and the steady
 state are not the same workload with a colder cache — they are two unrelated problems, and
 profiling only one leads to the wrong fix.
 

@@ -1,4 +1,4 @@
-"""Tests for start_cwl_enrollment() (CWL_ROSTER_PLANNING_PLAN.md Phase 2, slice 2):
+"""Tests for start_cwl_enrollment() (CWL_ROSTER_PLANNING.md Phase 2, slice 2):
 seeding from participating clans' current membership, the confirm/opt-out DM blast, the
 CWL DM recipient guard (operational directive added 2026-08-10, made an independent
 DEV/PROD-toggleable CONFIG.cwl_dm_restrict_to_admin flag on 2026-08-14 so it can also be
@@ -717,7 +717,7 @@ async def test_existing_global_response_beats_every_standing_preference(db, monk
 
 @pytest.mark.asyncio
 async def test_dm_guard_only_dms_the_configured_server_admin_in_dev(db, monkeypatch):
-    """Operational directive (CWL_ROSTER_PLANNING_PLAN.md, added 2026-08-10): while testing
+    """Operational directive (CWL_ROSTER_PLANNING.md, added 2026-08-10): while testing
     Phase 2 in DEV, a bulk DM blast must only ever reach the project owner's own account.
     The guard is CONFIG.cwl_dm_restrict_to_admin (independent of is_dev_mode since 2026-08-14) —
     this exercises it with is_dev_mode=True to confirm DEV behavior is unchanged."""

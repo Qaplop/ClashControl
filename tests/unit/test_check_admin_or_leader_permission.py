@@ -1,5 +1,5 @@
 """Tests for check_admin_or_leader_permission() (QBdiscocmdshelper.py) — the permission check
-behind CWL Management's "Manage Assignment" screen (CWL_ROSTER_PLANNING_PLAN.md "Manage
+behind CWL Management's "Manage Assignment" screen (CWL_ROSTER_PLANNING.md "Manage
 Enrollment", 2026-08-10): admin, configured bot admin, OR a current holder of the guild's
 Leader/Co-Leader Discord role (one shared pair of roles per guild, not per-clan).
 """

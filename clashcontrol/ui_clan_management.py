@@ -924,7 +924,7 @@ class ClanManagementView(ExpiredSafeView):
         self.add_item(member_clans_button)  # type: ignore[arg-type]
 
         # Button 5 (row 3's last slot, Discord's per-row cap): Select Timezone — deliberately
-        # placed next to "Select Language" (project owner's explicit request, CWL_ROSTER_PLANNING_PLAN.md):
+        # placed next to "Select Language" (project owner's explicit request, CWL_ROSTER_PLANNING.md):
         # a per-guild UTC-offset setting needed specifically because the CWL Management screen's
         # monospaced table can't use Discord's native per-viewer <t:...> timestamp markup (not
         # parsed inside code blocks at all) — this is the one place in the codebase that still
@@ -5008,7 +5008,7 @@ class MemberClansConfigurationView(ExpiredSafeView):
     async def _on_apply(self, interaction: discord.Interaction):
         """Apply changes — but first, block the whole operation if it would remove a clan that's
         still marked participating in an active (non-cancelled) CWL lineup, and let the admin
-        confirm or cancel entirely (CWL_ROSTER_PLANNING_PLAN.md, 2026-08-10 fix: a live test
+        confirm or cancel entirely (CWL_ROSTER_PLANNING.md, 2026-08-10 fix: a live test
         showed a removed clan lingering in the CWL Management table with no warning at all)."""
         if not await claim_action(self, interaction):  # Cardinal Rule 7: before any await
             return

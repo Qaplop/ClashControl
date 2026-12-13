@@ -135,7 +135,7 @@ class TestTrackerEnabled:
 
 
 # ---------------------------------------------------------------------------
-# CWL DM restrict-to-admin toggle (CWL_ROSTER_PLANNING_PLAN.md). Tracker item #0007
+# CWL DM restrict-to-admin toggle (CWL_ROSTER_PLANNING.md). Tracker item #0007
 # (2026-08-21) removed the toggle for PROD entirely — PROD must always be unrestricted
 # regardless of any env var. DEV keeps the opt-in toggle: defaults to restricted (True)
 # unless CWL_DM_RESTRICT_TO_ADMIN_DEV=false is explicitly set.

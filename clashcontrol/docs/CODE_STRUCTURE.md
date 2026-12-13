@@ -12,7 +12,7 @@ ClashControl is a modular Python Discord bot for Clash of Clans, featuring:
 - **CWL Clan-Config Discord Activity**: a Cloudflare Pages/Workers web app (`activity/`),
   embedded in Discord's client via `@discord/embedded-app-sdk`, backed by an in-process
   `aiohttp.web` bridge (`clashcontrol/web_bridge.py`) that reuses the bot's own `CACHE`/`db_manager` —
-  full design in `CWL_CLAN_CONFIG_ACTIVITY_PLAN.md`
+  full design in [CWL_CLAN_CONFIG_ACTIVITY_PLAN.md](../../plans/implemented/CWL_CLAN_CONFIG_ACTIVITY_PLAN.md)
 
 ## Account Protection Architecture
 
@@ -137,7 +137,7 @@ CACHE.db_manager: WarHistoryDB  # All database operations via this reference
 - User-facing DB writes (`save_user`, `save_guild_config`, `save_subscriptions_for_channel`,
   `save_clan_family`) are wrapped with `_retry_on_locked()` — exponential backoff on
   "database is locked" errors so Discord interactions survive concurrent finalization bursts
-  (see ../clashcontrol/docs/DATABASE_ARCHITECTURE.md § Retry-on-Locked)
+  (see [DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md) § Retry-on-Locked)
 
 ---
 
@@ -369,7 +369,7 @@ either click's write — good enough for the realistic "user re-clicked because 
 happened yet" case, as opposed to requiring a real lock for genuinely simultaneous clicks.
 `TrackerItemButton._invite_requestor`'s `access_grant_pending` check is a real example.
 
-See Pitfall 41 (`COPILOT_PITFALLS_COOKBOOK.md`) for the full incident writeup (tracker items
+See Pitfall 41 ([COPILOT_PITFALLS_COOKBOOK.md](COPILOT_PITFALLS_COOKBOOK.md)) for the full incident writeup (tracker items
 #0026 and #0036 both shipped without this guard).
 
 ### Ephemeral View Delete-on-Timeout Pattern
@@ -451,7 +451,7 @@ all rebuild/button-handler paths so the reference is never lost.
   "co_leader" remapped to "coLeader" (str() gives title-case; .value gives "admin" for elder).
   Also detects in-game player name changes (player["player_name"] vs member.name); propagates
   updates via `update_player_name_index_sync()` in a thread (DB write-through only — no
-  in-memory mirror since 2026-08-18, PLAYER_NAME_INDEX_RETIREMENT_PLAN.md Steps 5-6). Logs
+  in-memory mirror since 2026-08-18, [PLAYER_NAME_INDEX_RETIREMENT_PLAN.md](../../plans/implemented/PLAYER_NAME_INDEX_RETIREMENT_PLAN.md) Steps 5-6). Logs
   `[PLAYER-NAME-UPDATE]` per tag + `[PLAYER-NAME-INDEX]` summary per clan cycle.
 - _schedule_role_sync_for_clan / _do_role_sync: fires background role sync after every real API
   fetch; guards with CONFIG.is_dev_mode check (skip non-dev guilds, matching periodic loop)
@@ -463,7 +463,7 @@ all rebuild/button-handler paths so the reference is never lost.
 - Provides centralized access to db_manager for all database operations
 - No JSON persistence (only temp war files in data/temp/ remain as JSON)
 - `search_player_names(query, limit=25)`: unconditionally delegates to `db_manager.search_player_names_sync()` (SQLite/FTS5) since 2026-08-18 (PLAYER_NAME_INDEX_RETIREMENT_PLAN.md Steps 5-6 retired the in-memory dict and rollout flag this used to sit behind). Sorted alphabetically, capped at `limit`. Backs the CWL guest search's name-substring mode. NOT used by /whois.
-- **`/whois`'s own two-step search** (2026-08-18, `PLAYER_NAME_INDEX_RETIREMENT_PLAN.md` Steps 1-3, `QBdiscordcmds.py`): `_build_guild_player_name_matches()` does an always-complete, uncapped in-memory pass over the guild's own player pool first (built from `user_accounts`/`temp_war_stats`/`coc_clan_cache`), then `db_manager.search_player_names_full_sync()` (`hard_cap=5000`) fills in everyone else, deduplicated by tag. Guild matches are concatenated first, so they can never be pushed out by the 25-result UX slice regardless of global match volume — replaces the old inline `CACHE.player_name_index` scan plus a separate post-search reorder step.
+- **`/whois`'s own two-step search** (2026-08-18, [PLAYER_NAME_INDEX_RETIREMENT_PLAN.md](../../plans/implemented/PLAYER_NAME_INDEX_RETIREMENT_PLAN.md) Steps 1-3, `QBdiscordcmds.py`): `_build_guild_player_name_matches()` does an always-complete, uncapped in-memory pass over the guild's own player pool first (built from `user_accounts`/`temp_war_stats`/`coc_clan_cache`), then `db_manager.search_player_names_full_sync()` (`hard_cap=5000`) fills in everyone else, deduplicated by tag. Guild matches are concatenated first, so they can never be pushed out by the 25-result UX slice regardless of global match volume — replaces the old inline `CACHE.player_name_index` scan plus a separate post-search reorder step.
 
 🟨 clashcontrol/db_manager.py (Database Layer - ~6200 lines)
 - WarHistoryDB class for ALL SQLite database operations (22 tables)
@@ -519,7 +519,7 @@ all rebuild/button-handler paths so the reference is never lost.
     real scan and refreshes the persisted snapshot for the next restart.
 - Never called directly from business logic - only via CACHE.db_manager
 - **Production Status**: Database-only mode (no feature flags), all data stored in SQLite
-📖 See: DATABASE_ARCHITECTURE.md for schema and architecture details
+📖 See: [DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md) for schema and architecture details
 
 🟪 QBdiscordcmds.py (~4320 lines)
 - Discord command handlers (/leaderboard, /subscribe, /admin, /clan management, /whois, /list, /help, etc.)
@@ -595,7 +595,7 @@ all rebuild/button-handler paths so the reference is never lost.
     Families are independent of each other (Family A whole-selected, Family B partial clans OK)
   · apply_channel mode: row 0 has ChannelSelect instead of family/clan buttons (`_build_items()`
     fully rebuilds items from pending state on every mode switch/toggle)
-  · Persists to `welcome_clan_tags`/`welcome_family_tags` (multi-select, see DATABASE_ARCHITECTURE.md);
+  · Persists to `welcome_clan_tags`/`welcome_family_tags` (multi-select, see [DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md));
     legacy single `welcome_clan_tag` column is read-only fallback for un-migrated guilds
   · Save allows zero clan-link selections (welcome message just omits the clan-link line);
     only apply_channel mode with no channel is blocked
@@ -698,7 +698,7 @@ all rebuild/button-handler paths so the reference is never lost.
   outright, HTTP 400/50240, instead of deleting it). Used in `ClashControl.py` in place of
   `tree.sync(guild=None)`/`tree.clear_commands(guild=None)` wherever a *global* sync happens;
   guild-scoped syncs are unaffected (Entry Point commands are inherently global-only).
-  See CWL_CLAN_CONFIG_ACTIVITY_PLAN.md Phase D.
+  See [CWL_CLAN_CONFIG_ACTIVITY_PLAN.md](../../plans/implemented/CWL_CLAN_CONFIG_ACTIVITY_PLAN.md) Phase D.
 
 🟫 clashcontrol/web_bridge.py
 - `aiohttp.web` app for the CWL Clan-Config Discord Activity (CWL_CLAN_CONFIG_ACTIVITY_PLAN.md
@@ -786,7 +786,7 @@ all rebuild/button-handler paths so the reference is never lost.
 
 🟫 clashcontrol/config_audit.py + clashcontrol/ui_config_audit.py (tracker #0151, Build 151)
 - `/setup` — the server configuration checklist (server admins, ephemeral). Plan and the full
-  13-step list: `plans/implemented/tracker-0151-setup-config-audit.md`.
+  13-step list: [plans/implemented/tracker-0151-setup-config-audit.md](../../plans/implemented/tracker-0151-setup-config-audit.md).
 - `config_audit.STEPS` — the step registry: id, order, audience, `requires` (prerequisite steps),
   a cache-only `check(guild) -> StepResult` (status + machine-readable findings) and a `detail`
   renderer for the step's page. `run_audit(guild)` runs every step and turns a step whose
@@ -875,7 +875,7 @@ all rebuild/button-handler paths so the reference is never lost.
 - `dict_shape_census()` / `build_retention_report()` — the Memory Profile's `[RETENTION]`
   section: dict-shape growth since the trace was armed + gc.get_referrers() chains up to a
   named holder (CACHE attribute, module global, coc.py HTTP cache), time-budgeted.
-  How to read both: PERFORMANCE_TUNING.md § Finding the HOLDER of retained memory.
+  How to read both: [PERFORMANCE_TUNING.md](PERFORMANCE_TUNING.md) § Finding the HOLDER of retained memory.
 
 🟫 clashcontrol/coc_health.py
 - CoC API retry wrapper: `coc_retry(operation, operation_name, max_retries=2)`
@@ -884,7 +884,7 @@ all rebuild/button-handler paths so the reference is never lost.
   · coc.PrivateWarLog — immediate raise, counted as success (definitive 403)
   · coc.Maintenance — immediate raise, no retry (see maintenance detection below)
   · coc.GatewayError — at most ONE retry (coc.py already retried 5×); feeds the
-    gateway-outage breaker (tracker #0150, see RATE_LIMITING_IMPLEMENTATION.md)
+    gateway-outage breaker (tracker #0150, see [RATE_LIMITING_IMPLEMENTATION.md](RATE_LIMITING_IMPLEMENTATION.md))
   · coc.HTTPException 429 — sleep Retry-After then retry
   · other HTTP / generic — exponential backoff retry
 - Per-cycle CoC maintenance fast-fail:
@@ -1290,7 +1290,7 @@ kept here only for functions not narrated elsewhere.
 │   └── Deliberately NOT called from sync_roles_for_user(): doing so would let an ordinary
 │       member sync strip the role from everyone whenever the CWL config is unloaded.
 │       Called only from the Manage CWL Coordinators save and the coordinator-role config
-│       save (ui_cwl_roster.py). See CWL_ROSTER_PLANNING_PLAN.md §1.
+│       save (ui_cwl_roster.py). See CWL_ROSTER_PLANNING.md §1.
 ├── create_coc_ingame_roles / delete_all_coc_ingame_roles
 ├── create_clan_role / create_all_clan_roles / delete_clan_role_from_guild
 └── get_or_create_discord_role / normalize_discord_role_name

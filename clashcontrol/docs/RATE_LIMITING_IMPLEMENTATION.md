@@ -19,7 +19,7 @@ restarts — it never test-calls the key itself. A key that's been revoked or is
 Supercell's auth side, while still listing normally on the portal, therefore stays silently in rotation
 forever: every restart picks it back up, and since `BatchThrottler` cycles through the key list in a
 stable order, the same fraction of requests keeps failing with `Invalid authorization` on every run. See
-`clashcontrol/docs/COPILOT_PITFALLS_COOKBOOK.md` Pitfall 24 for the incident (2026-08-09) this guards against —
+[clashcontrol/docs/COPILOT_PITFALLS_COOKBOOK.md](COPILOT_PITFALLS_COOKBOOK.md) Pitfall 24 for the incident (2026-08-09) this guards against —
 it went undetected for over an hour across 5 DEV restarts because nothing checked at startup, only
 surfacing later as scattered per-war 403s.
 

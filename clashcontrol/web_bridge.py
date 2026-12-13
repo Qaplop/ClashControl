@@ -173,7 +173,7 @@ async def _resolve_admin(guild_id: int, discord_user_id: int) -> bool:
 
 async def _resolve_admin_or_leader(guild_id: int, discord_user_id: int) -> bool:
     """_resolve_admin() above, extended with the Leader/Co-Leader Discord role check for the
-    "Manage Enrollment" screen (CWL_ROSTER_PLANNING_PLAN.md, 2026-08-10) — same defense-in-depth
+    "Manage Enrollment" screen (CWL_ROSTER_PLANNING.md, 2026-08-10) — same defense-in-depth
     re-derivation the bridge already does independently of the Discord-side gate
     (_check_cwl_admin_or_leader_permission in ui_cwl_roster.py). guild_config["coc_role_leader_id"]/
     ["coc_role_coleader_id"] is one shared pair of roles per guild, not per-clan.
@@ -397,7 +397,7 @@ def _build_clan_config_payload_sync(guild_id: int) -> Dict[str, Any]:
             "clan_tag": tag,
             "name": CACHE.get_clan_name(tag, tag),
             # Tier is always the live value (CoC-defined, never admin-set) — same rule as the
-            # Discord-side screens, see CWL_ROSTER_PLANNING_PLAN.md's tier fix.
+            # Discord-side screens, see CWL_ROSTER_PLANNING.md's tier fix.
             "tier": CACHE.get_clan_war_league(tag),
             "participating": participating,
             "roster_size": effective_row["roster_size"] if effective_row else 15,
@@ -525,7 +525,7 @@ def _build_enrollment_payload_sync(guild_id: int) -> Dict[str, Any]:
     for c in participating_clans:
         # A shared clan's roster_size is the OWNER's setting, not this (possibly non-owner)
         # guild's own row — "one shared record," not two independently-edited copies (see
-        # CWL_ROSTER_PLANNING_PLAN.md). Falls back to this guild's own row if the owner's row is
+        # CWL_ROSTER_PLANNING.md). Falls back to this guild's own row if the owner's row is
         # somehow missing (shouldn't happen, defensive only).
         shared = shared_clan_by_tag.get(c["clan_tag"])
         effective_row = c
@@ -577,7 +577,7 @@ def _build_enrollment_payload_sync(guild_id: int) -> Dict[str, Any]:
     # from the CoC API, not dependent on the player ever having made a tracked war attack.
     # Pool is every guild member clan PLUS every clan actually participating this season
     # (2026-08-15: a guest clan invited via the "Guests" search on Configure Participating Clans
-    # is added straight into cwl_event_clans like any other clan — see CWL_ROSTER_PLANNING_PLAN.md
+    # is added straight into cwl_event_clans like any other clan — see CWL_ROSTER_PLANNING.md
     # — but isn't part of the guild's own family, so resolve_guild_member_clan_tags() alone would
     # never surface its roster here; the union is what actually gives it "full participating
     # clan" treatment: a board column from `clans` above, and its live members in the pool here).
@@ -649,7 +649,7 @@ def _build_enrollment_payload_sync(guild_id: int) -> Dict[str, Any]:
     # for it). Overrides (not just adds) any player_tag already in players_by_tag/
     # assigned_clan_by_tag from the normal per-guild sources above, so there's exactly one
     # source of truth per shared-clan player rather than two potentially-disagreeing ones —
-    # "one shared record," the whole point of this feature (CWL_ROSTER_PLANNING_PLAN.md).
+    # "one shared record," the whole point of this feature (CWL_ROSTER_PLANNING.md).
     for clan_tag, shared in shared_clan_by_tag.items():
         for shared_player in db.get_cwl_shared_clan_players_sync(shared["id"]):
             tag = shared_player["player_tag"]

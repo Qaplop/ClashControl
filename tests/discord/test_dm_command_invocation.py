@@ -1,4 +1,4 @@
-"""Tests for Phase 0b of the DM interaction foundation (CWL_ROSTER_PLANNING_PLAN.md):
+"""Tests for Phase 0b of the DM interaction foundation (CWL_ROSTER_PLANNING.md):
 per-command-group @app_commands.guild_only() rollout.
 
 Two layers:

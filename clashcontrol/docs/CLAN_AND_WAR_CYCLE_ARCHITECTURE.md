@@ -272,7 +272,7 @@ the API calls show up as `get_capital_raid_seasons` in `[API-CALL-MIX]`.
   `capitalraidseasons?limit=1` matched against EVERY unfinalized season (not just the newest —
   the "Friday catch-up" case), closing seasons the API never delivered as `no_result`.
 - Uses the raw `coc_client.http.get_clan_raid_log()` dict, not coc.py's cyclic `RaidLogEntry`
-  objects (see PERFORMANCE_TUNING.md GC policy).
+  objects (see [PERFORMANCE_TUNING.md](PERFORMANCE_TUNING.md) GC policy).
 
 ## Error Handling
 
@@ -308,7 +308,7 @@ _track = _wl_name in _WAR_UPDATE_LEAGUES  # Master III+ → True
 subscribe/unsubscribe or family changes. But `_update_clan_metadata()` (coc_cache.py) DOES flip a
 non-subscribed clan back to False when its league drops below Master III (added 2026-06-29) — so it
 is not a pure one-way ratchet overall. Subscribed clans are immune to demotion entirely. See
-`CLAN_WAR_TRACKING.md` for the full write-path table, including the group-wide sync
+[CLAN_WAR_TRACKING.md](CLAN_WAR_TRACKING.md) for the full write-path table, including the group-wide sync
 (`_sync_group_track_war_updates()`, cache_manager.py) that corrects/creates entries for every
 member of a CWL group the moment its league is confirmed, independent of subscription.
 
@@ -336,7 +336,7 @@ UPSERT (INSERT ... ON CONFLICT):
 2. Enable WAL mode (journal_mode=WAL)
 3. Set pragmas: synchronous=NORMAL, busy_timeout=30000, foreign_keys=ON, plus the per-schema
    memory budget via `db_memory_pragmas()` (main 1 GB mmap / 32 MB cache, history 256 MB / 8 MB
-   — retuned from a flat 8 GB mmap on 2026-09-07, tracker #0106; see PERFORMANCE_TUNING.md)
+   — retuned from a flat 8 GB mmap on 2026-09-07, tracker #0106; see [PERFORMANCE_TUNING.md](PERFORMANCE_TUNING.md))
 4. Call `_create_schema()` → all migrations
 
 ### _create_schema() / _create_maindata_schema()
@@ -378,7 +378,7 @@ the `(cwl_season, clan_tag)` PK-merge requirement on `cwl_league_groups`.
 **Location**: [ClashControl.py](../../ClashControl.py#L237), inside `startup_login()`.
 
 The `coc.Client(key_count=10, throttler=coc.BatchThrottler, throttle_limit=100)` construction
-itself is documented in `../clashcontrol/docs/RATE_LIMITING_IMPLEMENTATION.md` (canonical source —
+itself is documented in [RATE_LIMITING_IMPLEMENTATION.md](RATE_LIMITING_IMPLEMENTATION.md) (canonical source —
 don't duplicate its detail here). Once the client exists, it's stored in both `QBcore.coc_client`
 (back-compat) and `CACHE.coc_client` — all guarded by `if QBcore.coc_client is None` so
 `startup_login()` is idempotent across reconnects.
@@ -447,7 +447,7 @@ are dominated by the intentional inter-cycle `Sleeping for Ns` pauses — filter
 **Goal**: stop `data/clashcontrol.db` from growing unboundedly (33 GB and counting), which was the root
 cause of the ever-slower nightly VACUUM described above. The DB is now split into `data/clashcontrol.db`
 (hot: current + previous calendar month of war data) and `data/clashcontrol_history.db` (everything
-older). See `changelog.txt` (2026-07-11 entry) for the full file-by-file list of changes.
+older). See [changelog.txt](../../changelog.txt) (2026-07-11 entry) for the full file-by-file list of changes.
 
 ### Mechanism: `ATTACH DATABASE`
 
@@ -531,7 +531,7 @@ below):
 `verify_all_cwl_history.py`, `analyze_cwl_rounds.py` were rewritten to be hot/history-aware.
 `fix_cwl_season_2026_06.py` (deleted), `backfill_cwl_rounds_via_api.py` (deleted),
 `recover_missing_cwl_history.py` (still present)
-were deliberately left unchanged with a documented rationale (see `changelog.txt` 2026-07-11
+were deliberately left unchanged with a documented rationale (see [changelog.txt](../../changelog.txt) 2026-07-11
 entry and each script's docstring) — either because they can only ever target current/live data,
 or because their writes to `main` self-heal via the next monthly migration.
 Also fixed a previously-undocumented instance: the `/admin` CWL-group-backfill command handler
@@ -562,11 +562,11 @@ ClashPerk embeds, not DB backup).
 - `WarHistoryDB.run_history_migration()` — orchestrates the nightly rolling migration. Every
   `_MIGRATION_CHECKPOINT_INTERVAL_BATCHES` (20, overridable via `checkpoint_every_batches`) batches,
   `_migrate_table_batch_by_date()` runs an unqualified `PRAGMA wal_checkpoint(PASSIVE)` to bound WAL
-  growth during the run — see the 2026-08-01 incident in `DATABASE_ARCHITECTURE.md`'s Migration
+  growth during the run — see the 2026-08-01 incident in [DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md)'s Migration
   History for why this exists. Also accepts `time_budget_seconds`: stops cleanly (result prefixed
   `"[HIST-MIGRATE] PARTIAL"`, not an error, not marked done) once the budget is spent, so a large
   backlog can be chunked across multiple runs instead of blocking Discord commands for however long
-  it takes in one sitting — see the same-day follow-up entry in `DATABASE_ARCHITECTURE.md`.
+  it takes in one sitting — see the same-day follow-up entry in [DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md).
   `CONFIG.history_migration_time_budget_minutes` bounds the automatic (ClashControl.py-triggered) paths;
   `run_history_migration_now.py --time-budget-minutes N` bounds a manual CLI run.
 - `clashcontrol/scripts/run_db_maintenance_now.py` — CLI wrapper to trigger only

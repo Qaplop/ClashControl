@@ -1,4 +1,4 @@
-"""Tests for the CWL roster planning schema and sync CRUD (CWL_ROSTER_PLANNING_PLAN.md Phase 1).
+"""Tests for the CWL roster planning schema and sync CRUD (CWL_ROSTER_PLANNING.md Phase 1).
 
 Covers: cwl_events/cwl_event_clans CRUD roundtrip, UNIQUE-constraint idempotency,
 cascade-delete from cwl_events down to its child tables, get_previous_cwl_event_clans_sync's

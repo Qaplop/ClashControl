@@ -52,7 +52,7 @@ paused the process for N s` (`ClashControl._log_slow_gc`, gc.callbacks, logs pau
   in `gc.get_stats()`, `gc.get_threshold()` has 3 values; the incremental GC did not ship).
 - GC holds the GIL for the whole pause, so nothing in the process (event loop, `to_thread`
   workers, the discord.py heartbeat) runs during it. `asyncio.to_thread` does not help.
-  This was established before (tracker #0106, `clashcontrol/docs/PERFORMANCE_TUNING.md`, the
+  This was established before (tracker #0106, [clashcontrol/docs/PERFORMANCE_TUNING.md](../clashcontrol/docs/PERFORMANCE_TUNING.md), the
   `[GC-POLICY]` comment block in `ClashControl.py`); the new finding is the uptime growth.
 
 **Class B — non-GC stalls (rare, longest, cause unknown).**
@@ -209,7 +209,7 @@ Tests (unit, `.\run_tests.ps1 -Changed` while iterating, full run before commit)
 - I3: run the census helper on a small synthetic heap; assert format and that it never raises.
 - I4: `format_mem_gauges()` with a fake CACHE containing the new caches.
 - Changelog entry, `BOT_BUILD` bump, docs: add a short "Stall diagnostics" section to
-  `clashcontrol/docs/PERFORMANCE_TUNING.md` describing the new tags and how to read them.
+  [clashcontrol/docs/PERFORMANCE_TUNING.md](../clashcontrol/docs/PERFORMANCE_TUNING.md) describing the new tags and how to read them.
 
 Rollout: owner deploys to DEV, then PROD (never deploy Python code yourself). Let PROD run
 **at least 2-3 days** without a restart, so the uptime-dependent growth shows.
@@ -234,7 +234,7 @@ Evaluation (next session, can be Sonnet 5.5):
   tuples instead of per-row dicts) so they stop adding to every full collection.
 - **F3 (if the live set is inherently large):** move the young-generation-heavy cycle work out of
   the process or tune `threshold1`/`threshold2` further; revisit the tracker #0106 trail in
-  `PERFORMANCE_TUNING.md` first — earlier attempts (disabling the collector, per-cycle
+  [PERFORMANCE_TUNING.md](../clashcontrol/docs/PERFORMANCE_TUNING.md) first — earlier attempts (disabling the collector, per-cycle
   `gc.collect(1)`, nightly re-freeze) each caused a regression that is documented there.
 - **F4 (whatever I1 finds for Class B):** move that work to `to_thread`, chunk it, or yield.
 

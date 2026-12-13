@@ -5,14 +5,14 @@ pick participating clans → open sign-ups → drag-and-drop assignment on a Dis
 announce the roster with a DM to every player → automatic detection of when CWL actually starts
 in-game → per-clan roster freeze → switch-verification alarms. This document describes the
 **current implementation**, not its history. For the day-by-day design evolution (superseded
-approaches, live-testing incidents, why particular bugs happened), see `changelog.txt` and
-`.github/copilot-instructions.md`'s Pitfalls Cookbook — this file is reference documentation for
+approaches, live-testing incidents, why particular bugs happened), see [changelog.txt](../../changelog.txt) and
+[AGENTS.md](../../AGENTS.md)'s Pitfalls Cookbook — this file is reference documentation for
 what exists today, kept current per Cardinal Rule 15 ("a stale doc is a bug").
 
 Two companion plans carry implementation detail this document summarizes rather than repeats:
-- `plans/implemented/cwl-personal-hub.md` — the player-facing preferences surface (`/cwl
+- [plans/implemented/cwl-personal-hub.md](../../plans/implemented/cwl-personal-hub.md) — the player-facing preferences surface (`/cwl
   preferences`), fully shipped.
-- `plans/implemented/cwl-phase-model-and-war-phase.md` — the four-phase model, war detection, roster freeze,
+- [plans/implemented/cwl-phase-model-and-war-phase.md](../../plans/implemented/cwl-phase-model-and-war-phase.md) — the four-phase model, war detection, roster freeze,
   and batched update DMs (2026-08-30), fully shipped; kept separately for its slice-by-slice
   build record.
 
@@ -73,7 +73,7 @@ UNIQUE (event_id, player_tag)
   DM was sent). Live ownership always comes from `user_players` via `get_player_links_sync()`.
 - `status` — `pending | confirmed | declined | auto_confirmed | passive | auto_passive`
   (`withdrawn` is legacy, no longer written). `auto_confirmed` is seeded by a standing opt-in
-  preference (§9 of `cwl-personal-hub.md`) and is distinguished from a genuine response everywhere
+  preference (§9 of [cwl-personal-hub.md](../../plans/implemented/cwl-personal-hub.md)) and is distinguished from a genuine response everywhere
   it's read. `passive`/`auto_passive` are tracker #0114's "Ersatzbank"/Bench pair — the player is
   on the roster for the season rewards or as a backup without attacking regularly; `auto_passive`
   is its standing-preference twin (`user_players.cwl_permanent_bench`). Whether the option may be
@@ -130,7 +130,7 @@ placement had to fake a confirmation just to achieve placement, silently destroy
 player's real response actually was. `status` (the player's genuine response) is written only by
 `set_cwl_shared_clan_player_status_sync`; `assigned` (are they placed in *this* clan's column) only
 by `set_cwl_shared_clan_player_assignment_sync`. This split is documented as a general lesson in
-`.github/copilot-instructions.md`'s pitfall list: never let two logically-different facts share one
+[AGENTS.md](../../AGENTS.md)'s pitfall list: never let two logically-different facts share one
 column just to avoid a second one.
 
 ### `cwl_locked_clan_members` — the roster a clan actually locked with
@@ -224,7 +224,7 @@ with several accounts may want different defaults per account):
 cwl_permanent_optout, cwl_default_preferred_league_rank, cwl_permanent_optin,
 cwl_optout_send_dm_anyway
 ```
-Full semantics in `plans/implemented/cwl-personal-hub.md`.
+Full semantics in [plans/implemented/cwl-personal-hub.md](../../plans/implemented/cwl-personal-hub.md).
 
 `guild_config` gains two anchored-message triplets (channel/message/enabled/last-bump, mirroring
 the registration message's own tracking) — one for the admin-facing **CWL Management Hub**, one
@@ -343,7 +343,7 @@ the family (no prior row) infers its `target_league_rank` from its most recent
 `cwl_league_groups.league_rank`.
 
 **Configure Participating Clans** is a Discord Activity screen (`activity/client`,
-`CWL_CLAN_CONFIG_ACTIVITY_PLAN.md`) — a table of the guild's clan family plus any guest clans,
+[CWL_CLAN_CONFIG_ACTIVITY_PLAN.md](../../plans/implemented/CWL_CLAN_CONFIG_ACTIVITY_PLAN.md)) — a table of the guild's clan family plus any guest clans,
 each row editable for tier (CoC-defined, read-only), roster size (5/15/30 preset), start time, and
 the participating checkbox. **Guests**: an admin can search and add a clan tracked *anywhere* by
 the bot (not just this guild's family) or an individual player, via one unified fuzzy search
@@ -353,9 +353,9 @@ a full board column with its whole live roster; a guest player is a plain `cwl_s
 guild triggers the cross-guild sharing flow above rather than creating a second independent
 record.
 
-**Guest clans persist past their season** (2026-09-22, `plans/implemented/cwl-guest-clan-persistence.md`).
+**Guest clans persist past their season** (2026-09-22, [plans/implemented/cwl-guest-clan-persistence.md](../../plans/implemented/cwl-guest-clan-persistence.md)).
 Every save of this screen records the season's guest clans in `guild_guest_clans` (see
-DATABASE_ARCHITECTURE.md). A persisted guest clan is then treated like a member clan for two
+[DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md)). A persisted guest clan is then treated like a member clan for two
 things only: its members get the guild's **member role** (never the CoC Leader/Co-Leader roles,
 which gate CWL admin rights), and it counts as tracked, so the poll cycle keeps its roster current.
 For all CWL logic (family columns, `is_guest` badges, auto-assign guards) it stays a guest. A newly
@@ -418,13 +418,13 @@ signup counts only once its DM has actually gone out, matching exactly which pla
 renders with a ❓ icon (tracker #0078's fix, 2026-08-30).
 
 **Player self-service** is entirely `/cwl preferences` (the Player CWL Hub Activity screen,
-`plans/implemented/cwl-personal-hub.md`) plus the DM buttons — there is no standalone `/cwl
+[plans/implemented/cwl-personal-hub.md](../../plans/implemented/cwl-personal-hub.md)) plus the DM buttons — there is no standalone `/cwl
 signup`/`/cwl withdraw` slash command; an earlier design specified them but the player-facing
 surface was redesigned around the Hub before they were built. `/cwl preferences` also works in
 the bot DM (tracker #0128): the bot resolves the server from the caller's linked accounts (DM
 server picker if several match), records it in `CACHE.pending_cwl_dm_guild`, and the Activity,
 which has no `discordSdk.guildId` there, fetches it via `GET /api/cwl/dm-guild`
-(`plans/implemented/tracker-0128-cwl-preferences-in-dm.md`).
+([plans/implemented/tracker-0128-cwl-preferences-in-dm.md](../../plans/implemented/tracker-0128-cwl-preferences-in-dm.md)).
 
 The Hub's "this season" block is **not** bound to the server it was opened on (tracker
 #0125/#0137): `_resolve_player_prefs_season_sync()` (`web_bridge.py`) takes the newest season among
@@ -467,8 +467,8 @@ announcement marks a bench player's line.
 **One icon everywhere** (tracker #0117): the Activity renders `cwl_bench.svg`; Discord can't render
 an SVG, so the bot ships the same artwork as the **application emoji** `cwl_bench`
 (`BotEmojis.CWL_BENCH`, generated to `clashcontrol/icons/emoji/cwl_bench.webp`) — part of the general
-application-emoji mechanism every custom icon now uses (see `plans/implemented/app-emoji-migration.md`
-and the Quick reference in `.github/copilot-instructions.md`). Text uses `bench_emoji()` through a
+application-emoji mechanism every custom icon now uses (see [plans/implemented/app-emoji-migration.md](../../plans/implemented/app-emoji-migration.md)
+and the Quick reference in [AGENTS.md](../../AGENTS.md)). Text uses `bench_emoji()` through a
 `{bench}` placeholder in the translation strings; buttons pass `bench_button_emoji()` to
 `Button(emoji=...)`, since a custom emoji cannot live in label text. Until the emoji resolves,
 everything falls back to 🪑.
@@ -691,10 +691,8 @@ messages in, never DM channels or this table.
 **Docs**: this file, which is the single design record alongside the two companion plans listed at
 the top. It lived at the repo root until 2026-08-30 and moved to `clashcontrol/docs/` once the feature
 was complete — it is reference documentation for a shipped system, not a build record, so it
-belongs with the other deep-dive docs rather than in `plans/implemented/`. The `_PLAN` suffix is
-kept only because its three CWL siblings here carry it too (`CWL_CLAN_CONFIG_ACTIVITY_PLAN.md`,
-`CWL_ROUND_TRACKING_PLAN.md`, `CWL_PROD_PERFORMANCE_FIX_PLAN.md`); renaming just this one would
-break that local convention and churn ~80 references for cosmetics.
+belongs with the other deep-dive docs rather than in `plans/implemented/`. It carried a `_PLAN` suffix until 2026-12-13, when its implemented sibling plans moved to
+`plans/implemented/` and it was renamed to match what it is.
 
 ---
 
@@ -704,7 +702,7 @@ Generic bot infrastructure this feature needed and built first, not CWL-specific
 resolver for DM-invoked commands (`resolve_guild_context()`, `QBdiscocmdshelper.py`), a DM
 guild-picker for a caller linked into more than one guild, and an `on_message` DM handler —
 fulfilling a long-standing backlog item. Shipped and stable; documented in
-`clashcontrol/docs/CODE_STRUCTURE.md`, not repeated here.
+[clashcontrol/docs/CODE_STRUCTURE.md](CODE_STRUCTURE.md), not repeated here.
 
 ---
 
@@ -719,8 +717,8 @@ fulfilling a long-standing backlog item. Shipped and stable; documented in
 verification (no frontend test framework).
 
 **Live-verified** (2026-08-30): the phase-model/war-phase/batched-DM work
-(`plans/implemented/cwl-phase-model-and-war-phase.md`) plus the coordinator role/notification work
-(`plans/implemented/tracker-0085-0086-0087-cwl-coordinator-role.md`) are deployed to PROD and
+([plans/implemented/cwl-phase-model-and-war-phase.md](../../plans/implemented/cwl-phase-model-and-war-phase.md)) plus the coordinator role/notification work
+([plans/implemented/tracker-0085-0086-0087-cwl-coordinator-role.md](../../plans/implemented/tracker-0085-0086-0087-cwl-coordinator-role.md)) are deployed to PROD and
 confirmed working by the project owner. The one exception, by explicit decision rather than
 oversight: the CWL coordinator @mention in the channel war notification (tracker #0087) can only
 fire during a real CWL war day, so it goes live unverified — if it doesn't work it surfaces as an

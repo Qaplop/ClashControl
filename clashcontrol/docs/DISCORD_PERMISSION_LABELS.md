@@ -1,7 +1,7 @@
 # Discord permission labels — which wording to use where
 
 Verified from Discord Windows client screenshots by qaplop on 2026-10-11 (tracker #0151).
-Rule (../../.github/copilot-instructions.md Cardinal Rule 6): permission names in user-facing text are
+Rule (../../AGENTS.md Cardinal Rule 6): permission names in user-facing text are
 quoted and use Discord's exact wording for the place the reader is looking at. Latin readers see
 Discord in English (Discord has no Latin client), so Latin uses the English labels.
 

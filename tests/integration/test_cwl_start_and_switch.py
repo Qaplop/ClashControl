@@ -1,5 +1,5 @@
 """Tests for "Start CWL" (Phase 5) and switch verification/alarms (Phase 6) —
-CWL_ROSTER_PLANNING_PLAN.md.
+CWL_ROSTER_PLANNING.md.
 
 The single fact both phases hang off is "is this player already sitting in the clan they were
 assigned to?" — the same green/amber split the Manage Teams board renders. These tests pin that

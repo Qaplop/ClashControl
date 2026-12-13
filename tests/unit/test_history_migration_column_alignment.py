@@ -1,5 +1,5 @@
 """Regression test for the 2026-08-14 hot/history schema-drift incident (Cardinal Rule 1,
-.github/copilot-instructions.md; full writeup in DATABASE_ARCHITECTURE.md's "Hot/History DB
+AGENTS.md; full writeup in DATABASE_ARCHITECTURE.md's "Hot/History DB
 Split" section).
 
 `main.war_attacks`/`war_summary` and their `history.*` counterparts had silently diverged in

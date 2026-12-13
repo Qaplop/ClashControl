@@ -39,7 +39,7 @@ the wrong `track_war_updates` — the exact "~40,000 Master III+ clans silently 
 failure mode (2026-06-24 changelog entry).
 
 `_process_league_group_response()` runs on every fresh `get_league_group()` response (Layer 1 organic +
-Layer 2 finalization fallback, see `CWL_ROUND_TRACKING_PLAN.md`) and, the moment a group's `league_rank`
+Layer 2 finalization fallback, see [CWL_ROUND_TRACKING_PLAN.md](../../plans/implemented/CWL_ROUND_TRACKING_PLAN.md)) and, the moment a group's `league_rank`
 is confirmed (new group discovery only — see that doc's league_rank timing note), sweeps every member in
 the response's `clans` list:
 
@@ -76,7 +76,7 @@ the response's `clans` list:
 This still cannot discover a "wholly foreign" group where **none** of the 8 members has ever been
 reachable from a subscribed clan (directly or transitively across past seasons) — every entry point into
 the discovery graph (`_upsert_enemy_clan_on_war_start`, `/cwlinfo`, and this sync) requires the querying
-clan to already be graph-reachable. See `CWL_ROUND_TRACKING_PLAN.md`'s coverage note for that residual gap.
+clan to already be graph-reachable. See [CWL_ROUND_TRACKING_PLAN.md](../../plans/implemented/CWL_ROUND_TRACKING_PLAN.md)'s coverage note for that residual gap.
 
 
 ### 8. Passive clan monthly refresh (added 2026-08-08)
@@ -416,6 +416,103 @@ if clan_data.get('is_deleted'):
 | `is_deleted` | `QBhelperfunctions.py` `_mark_clan_deleted()` | `get_clan` or `get_current_war` returns `coc.NotFound` | True |
 | `is_deleted` | `clashcontrol/coc_cache.py` `_update_clan_metadata()` | Any successful `get_clan` response, clan was previously deleted | False |
 | `is_deleted` | `clashcontrol/coc_cache.py` `_update_clan_metadata()` | New clan added for the first time | False |
+
+---
+
+## `war_summary` coverage is asymmetric by design
+
+*(Moved here from the CWL round-tracking plan, now in `plans/implemented/`.)*
+
+`cwl_league_rounds` tracks *round metadata* cheaply for all 8 clans in
+a group via the round-tracking Layer 1/2 acquisition — but that is independent of whether the bot ever
+archives a `war_summary` row for each clan's own perspective of a war. Archiving
+is per-clan: `add_war_data_sync()` writes exactly one row for the `clan_tag`
+whose own war fetch produced it (see `QBcsvhandling._append_current_war_to_history`).
+A war between clan A and clan B only gets **two** `war_summary` rows if *both*
+A and B are independently fetched and finalized — round metadata knowing about
+both sides does not cause both sides to be archived.
+
+Whether a clan is fetched at all is gated by `track_war_updates`, a **one-way
+ratchet** (see above): only clans that are
+subscribed, or currently/formerly Master III+, are actively polled. Clans
+below Master III that are not subscribed and never a group-mate of a
+subscribed clan are "passively tracked" — no `war_summary` row is ever written
+for their own perspective. `CWL-GROUP-EXPAND` (`ClashControl.py`) force-polls all 8
+members of any group containing a subscribed clan every cycle, which closes
+the gap for those groups, but groups with **no** subscribed member and whose
+clans are below M3 are never polled at all.
+
+Practical consequence for `clashcontrol/scripts/analyze_cwl_rounds.py --fetch-missing`:
+- "Missing both entries" (counter==2): the whole group had no subscribed
+  clan and no M3+ presence — neither side was ever fetched.
+- "Missing one entry" (counter==1): one clan of the pairing was tracked
+  (subscribed, group-expanded, or M3+) and got archived; the other was a
+  below-M3, non-subscribed opponent that was never independently fetched.
+  This is the dominant case in practice.
+
+This is **expected behavior**, not a pipeline bug — the bot intentionally does
+not attempt full bidirectional real-time archiving for every clan in every
+CWL group globally (that would require actively polling ~8x the clan
+population). `process_cwl_recovery_batch()` (`QBhelperfunctions.py`) — fed by
+this script's `--fetch-missing` output — is the intended catch-up path, and it
+also only writes rows for participants with `track_war_updates=True`
+(`QBhelperfunctions.py:6197`), so a below-M3 non-subscribed opponent's
+perspective stays permanently unarchived even after recovery, unless that
+clan is itself subscribed or promoted to M3+ later.
+
+**2026-08-08 fix**: `_sync_group_track_war_updates()` (`clashcontrol/cache_manager.py`,
+see `CLAN_WAR_TRACKING.md` write-path 7) now corrects `track_war_updates` for
+every group member the moment a group's `league_rank` is confirmed — including
+inserting members never before seen in `clan_name_cache` — closing the
+"already-known-but-stuck" variant of the ~40,000-clan incident referenced
+above for any group *reachable* from the discovery graph. It does **not**
+close the "missing both" case for a wholly foreign group with zero connection
+to any subscribed clan (directly or transitively): every discovery entry point
+still requires the querying clan tag to already be graph-reachable — there is
+no CoC rankings/location-endpoint scan or other independent clan enumeration
+in this codebase. That residual case is architectural, not a bug to fix
+incrementally.
+
+In practice this residual case is expected to self-resolve, not accumulate: CWL matchmaking pairs
+clans by strength/league, not by "known to the bot" status, and any clan that is `track_war_updates
+= True` stays in the active polling pool permanently (one-way ratchet — see `CLAN_WAR_TRACKING.md`).
+So the very next season a wholly-foreign clan gets grouped alongside *any* already-tracked clan,
+that group's `get_league_group()` response reaches `_sync_group_track_war_updates()` and every
+member — including the previously-foreign one — gets inserted and correctly tracked from then on.
+Given the already-large and still-growing tracked population (~110,000 clans across Bronze–Legend
+as of the 2026-08 season), the probability of a given active M3+ clan going many consecutive
+seasons without ever sharing a group with a tracked clan is low and shrinks further each season.
+This is a probabilistic/eventual-consistency guarantee, not a hard one by construction — but no
+further engineering is needed here unless it's later observed not to hold in practice.
+
+**2026-08-09 finding: the mid-season-abandonment bucket regrows after the fix, not just a
+one-time backlog.** `repromote_mid_season_clans.py --apply` was run on prod 2026-08-08 and
+confirmed down to 0. One day later, a dry-run against a fresh prod backup found **2,332 new**
+clans back in the exact same state (`track_war_updates=0` with archived `war_summary` rows for
+the in-progress 2026-08 season). Root cause: the 2026-08-08 guard
+(`clan_has_cwl_data_for_season()` / `clan_has_in_progress_cwl_data()`) only blocks a demotion
+*at the moment it's evaluated* — if a clan is demoted while it genuinely has zero season data yet
+(e.g. an early-round demotion), the demotion is correct at that instant. But
+`CWL-GROUP-EXPAND` (`ClashControl.py`, ~line 1049) force-fetches all 8 members of any CWL group
+containing an actively-tracked clan every cycle, via
+`db_manager.get_active_cwl_group_member_tags()` — which filters only on group membership and
+`cwl_ended=0`, **not** on the fetched clan's own `track_war_updates`. That fetch gets archived
+through the normal Phase 3/3B pipeline regardless of `track_war_updates`. So an already-(correctly)
+-demoted clan can still pick up `war_summary` rows later in the same season purely by being a
+group-mate of a tracked clan — landing it right back in the "demoted mid-season with partial
+data" bucket, as a brand-new instance, not a leftover. Nothing re-evaluates `track_war_updates`
+for it afterward unless its league itself changes (a real promotion/demotion event), since
+`_sync_group_track_war_updates()` only acts on a league-based mismatch.
+Expected to keep recurring every cycle, for the rest of any in-progress season, until fixed.
+**Fixed 2026-08-09**: `_sync_group_track_war_updates()` (`clashcontrol/cache_manager.py`) now also
+force-promotes `track_war_updates → True` whenever a non-subscribed clan is currently `False`,
+still correctly below Master III (no league mismatch, so the demotion-transition branch never
+ran), but `clan_has_cwl_data_for_season()` is true for the season being processed — reusing the
+same guard helper (now extracted into `_clan_has_cwl_data_for_season_safe()`) proactively instead
+of only at demotion time. This still only fires when this clan's group is next resolved via
+`get_league_group()` (round-tracking Layer 1/2) — not immediately when
+`CWL-GROUP-EXPAND` archives the row — so a regrown clan can sit un-healed for up to that long, but
+is no longer permanently stuck requiring a manual `repromote_mid_season_clans.py` re-run.
 
 ---
 

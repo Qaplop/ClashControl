@@ -131,8 +131,9 @@ def check_changelog() -> List[str]:
     stray = data.replace(b"\r\n", b"").count(b"\r")
     if stray:
         out.append(f"changelog: {stray} stray CR byte(s) in changelog.txt (CRLF/LF mix)")
-    text = data.decode("utf-8", errors="replace")
-    body = text.split("===========", 1)[-1].lstrip("\r\n")
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    seps = [i for i, ln in enumerate(lines[:30]) if ln.strip() and set(ln.strip()) == {"="}]
+    body = "\n".join(lines[seps[-1] + 1:] if seps else lines).lstrip("\n")
     if not DATE_HEAD_RE.match(body):
         out.append("changelog: the first entry after the header must start with a 'YYYY-MM-DD (n)' line")
     return out

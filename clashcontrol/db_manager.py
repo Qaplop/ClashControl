@@ -2860,7 +2860,7 @@ class WarHistoryDB:
         # to one guild's whole event; redirecting per-clan inside them would mean every write
         # path branches per-player on "which clan is this," and a bug there could leak/corrupt a
         # *different* guild's private roster through tables every non-shared guild depends on).
-        # See CWL_ROSTER_PLANNING_PLAN.md for the full design.
+        # See CWL_ROSTER_PLANNING.md for the full design.
         await self._conn.execute("""
             CREATE TABLE IF NOT EXISTS cwl_shared_clans (
                 id                      INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2933,7 +2933,7 @@ class WarHistoryDB:
                 status            TEXT    NOT NULL DEFAULT 'pending',
                 assigned          INTEGER NOT NULL DEFAULT 0,
                 -- Three more independent facts, three more single-purpose writers (Phase 5/6,
-                -- CWL_ROSTER_PLANNING_PLAN.md). The shared-clan counterparts of the identically
+                -- CWL_ROSTER_PLANNING.md). The shared-clan counterparts of the identically
                 -- named cwl_assignments columns, needed because a shared clan's placement lives
                 -- here instead of there. Same non-conflation rule as status/assigned above:
                 --   - `notified`         -> set_cwl_shared_clan_player_notified_sync   ("Start CWL" DM sent)
@@ -3331,7 +3331,7 @@ class WarHistoryDB:
             await self._conn.execute("UPDATE cwl_shared_clan_players SET assigned = 1 WHERE status = 'confirmed'")
             logging.info("[DB-MIGRATE] Backfilled cwl_shared_clan_players.assigned from legacy status='confirmed' rows")
 
-        # "Start CWL" (Phase 5) + switch verification (Phase 6), CWL_ROSTER_PLANNING_PLAN.md.
+        # "Start CWL" (Phase 5) + switch verification (Phase 6), CWL_ROSTER_PLANNING.md.
         # cwl_assignments already carries notified/switched_at/alarm_stage_sent (created 2026-08-09,
         # dead until now); cwl_shared_clan_players — the placement store for a cross-guild SHARED
         # clan, which has no cwl_assignments row at all — needs the same three. Each gets its own
@@ -5331,7 +5331,7 @@ class WarHistoryDB:
     def get_most_recent_th_levels_sync(self, player_tags: List[str]) -> Dict[str, int]:
         """Most recently recorded th_level per player_tag, from war_attacks (any war type — CWL
         or regular alike, whichever is more recent) — used by the "Manage Enrollment" board
-        (CWL_ROSTER_PLANNING_PLAN.md) to show each player's current Town Hall next to their
+        (CWL_ROSTER_PLANNING.md) to show each player's current Town Hall next to their
         name. Bounded strictly to the given `player_tags` (never the whole war_attacks table —
         the `SELECT player_tag, MAX(th_level) ... GROUP BY player_tag` shape this deliberately
         avoids is flagged as a full-table-scan anti-pattern in DATABASE_ARCHITECTURE.md), and
@@ -5455,7 +5455,7 @@ class WarHistoryDB:
             attacks.sort(key=lambda a: a["date"], reverse=True)
         return by_tag
 
-    # --- CWL roster planning (CWL_ROSTER_PLANNING_PLAN.md Phase 1) -------------------------
+    # --- CWL roster planning (CWL_ROSTER_PLANNING.md Phase 1) -------------------------
     # Sync CRUD, matching get_cwl_roster_sync's style above — called from UI callbacks, not
     # the async polling loop.
 
@@ -6164,7 +6164,7 @@ class WarHistoryDB:
 
     def get_current_clan_members_sync(self, clan_tags: List[str]) -> List[Dict[str, Any]]:
         """Return every linked account currently tracked as a member of one of clan_tags — the
-        seed for Start Enrollment's signup pool (CWL_ROSTER_PLANNING_PLAN.md Phase 2, corrected
+        seed for Start Enrollment's signup pool (CWL_ROSTER_PLANNING.md Phase 2, corrected
         2026-08-10). Sourced from user_players.current_clan_tag (the bot's own live membership
         tracking, kept fresh by the regular clan-data cycle — not a CoC API call here) rather
         than from prior CWL war history (the original design, get_cwl_roster_sync-based): a clan
@@ -8373,7 +8373,7 @@ class WarHistoryDB:
         """Fully deletes a shared clan record (cascades to cwl_shared_clan_guilds and
         cwl_shared_clan_players) — only ever called by the delete-season guard, and only once
         it's confirmed the deleting guild is the LAST one still attached (see
-        CWL_ROSTER_PLANNING_PLAN.md's delete-season guard). Never called as part of ordinary
+        CWL_ROSTER_PLANNING.md's delete-season guard). Never called as part of ordinary
         eviction — see remove_guild_from_shared_clan_sync for that."""
         import sqlite3
 
@@ -10241,7 +10241,7 @@ class WarHistoryDB:
         """The subset of clan_tags that already have a cwl_league_groups row for `season` — i.e.
         this bot has observed them matched into their 8-clan CWL group.
 
-        Phase 6's FALLBACK roster-lock signal (CWL_ROSTER_PLANNING_PLAN.md). The primary signal is
+        Phase 6's FALLBACK roster-lock signal (CWL_ROSTER_PLANNING.md). The primary signal is
         get_clans_with_cwl_data_for_season_sync() — a real is_cwl war_summary row — which is more
         direct but can't be observed for a private-warlog clan; those are exactly the clans this
         table still gets populated for, opportunistically, by the existing CWL fallback path. Same
@@ -13355,7 +13355,7 @@ class WarHistoryDB:
         columns by POSITION, not by name — so every migrated row silently landed in the wrong
         columns from cid 7 (war_attacks) / cid 14 (war_summary) onward, corrupting roughly a
         dozen columns (including `stars`, `date`, and `war_tag`) for every row that ever aged
-        into history. See the cardinal rule in `.github/copilot-instructions.md` ("hot/history
+        into history. See the cardinal rule in `AGENTS.md` ("hot/history
         schemas must never drift") for the prevention half of this fix — this function is the
         detection-proof half: explicit columns either migrate correctly by name, or fail
         loudly (`no such column`) the moment a schema really does diverge, instead of silently

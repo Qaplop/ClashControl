@@ -480,7 +480,7 @@ class CacheManager:
         # Each entry is a war_tag string (e.g. '#ABC123').  Consumed in batches per update cycle.
         self.pending_cwl_recovery: deque[str] = deque()
         self.last_cwl_recovery_summary: str = ""  # Summary of last completed recovery batch
-        # "Manage Enrollment" web-Activity screen picker (CWL_ROSTER_PLANNING_PLAN.md, 2026-08-10):
+        # "Manage Enrollment" web-Activity screen picker (CWL_ROSTER_PLANNING.md, 2026-08-10):
         # (guild_id_str, discord_user_id_str) -> "clan_config" | "enrollment", set by whichever
         # Discord button most recently fired LAUNCH_ACTIVITY, read (non-destructively, since
         # 2026-08-14 — see web_bridge.py's handler docstring for why a plain pop broke Discord's
@@ -4066,7 +4066,7 @@ class CacheManager:
         clan each cycle, independent of the fetched clan's own
         ``track_war_updates`` — landing it right back in the "demoted mid-season
         with partial data" bucket as a brand-new instance, not a leftover (see
-        ``clashcontrol/docs/CWL_ROUND_TRACKING_PLAN.md`` 2026-08-09 finding:
+        ``clashcontrol/docs/CLAN_WAR_TRACKING.md`` war_summary-asymmetry section, 2026-08-09 finding:
         ``repromote_mid_season_clans.py`` found 2,332 fresh occurrences one day
         after being run to zero). Since that case has no league mismatch (the
         clan is still correctly below Master III), it never reached the

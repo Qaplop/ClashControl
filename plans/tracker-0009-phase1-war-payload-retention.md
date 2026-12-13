@@ -15,7 +15,7 @@ after the season is the useful one anyway.
 
 This is a critical change of the update cycle code. Do it with Opus and not with Sonnet!
 
-**Origin:** §5.1 of `plans/implemented/tracker-0009-memory-analysis.md`, the one recommendation
+**Origin:** §5.1 of [plans/implemented/tracker-0009-memory-analysis.md](implemented/tracker-0009-memory-analysis.md), the one recommendation
 deliberately left out of commit `280537a`. Read §3b of that document first — it has the measured
 numbers this plan builds on.
 
@@ -186,7 +186,7 @@ the post-`280537a` floor before starting this work, so the effort goes where the
 ## 9. Interaction with the 2026-09-04 GC work (read before starting)
 
 A day of GC work landed after this plan was written (builds 12-17, see
-`clashcontrol/docs/PERFORMANCE_TUNING.md`). It touches the same object graph, so the overlap needs
+[clashcontrol/docs/PERFORMANCE_TUNING.md](../clashcontrol/docs/PERFORMANCE_TUNING.md)). It touches the same object graph, so the overlap needs
 stating precisely — **it is adjacent to this plan, not a partial implementation of it.**
 
 ### What that work did NOT do: reduce the peak

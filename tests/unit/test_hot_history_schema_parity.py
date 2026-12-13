@@ -1,5 +1,5 @@
 """Guardrail for the class of bug behind the 2026-08-14 hot/history column-order-drift
-incident (Cardinal Rule 1, .github/copilot-instructions.md; full writeup in
+incident (Cardinal Rule 1, AGENTS.md; full writeup in
 clashcontrol/docs/DATABASE_ARCHITECTURE.md's "Hot/History DB Split" section).
 
 That incident was a pure column-REORDER (same column names, different physical order) —

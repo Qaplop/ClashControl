@@ -1,5 +1,5 @@
 """
-UI views for the CWL roster planning feature (CWL_ROSTER_PLANNING_PLAN.md).
+UI views for the CWL roster planning feature (CWL_ROSTER_PLANNING.md).
 
 All CWL-roster views across Phases 1-6 live here (mirrors ui_clan_management.py holding many
 related views in one file). Phase 0's DM interaction foundation is generic bot infrastructure,
@@ -688,7 +688,7 @@ def add_cwl_management_components(view: discord.ui.View, guild_id: int) -> None:
             remind_pending_button.callback = _make_cwl_management_remind_pending_callback(view)  # type: ignore[assignment]
             view.add_item(remind_pending_button)  # type: ignore[arg-type]
 
-    # "Start CWL" (Phase 5, CWL_ROSTER_PLANNING_PLAN.md) — announces the finished roster to every
+    # "Start CWL" (Phase 5, CWL_ROSTER_PLANNING.md) — announces the finished roster to every
     # assigned player. Same row-4, omit-entirely-rather-than-disable convention as the two buttons
     # above, gated by has_cwl_roster_announcements_pending (at least one assigned player not yet announced
     # to). That gate makes the button self-managing: it vanishes once everyone has been told and
@@ -1273,7 +1273,7 @@ def _make_cwl_management_open_enrollment_web_callback(view: discord.ui.View):
     """Same LAUNCH_ACTIVITY mechanism as _make_cwl_management_open_web_callback above (see
     _launch_cwl_activity's own docstring), but records "enrollment" as the pending screen and is
     gated by the admin-or-leader permission tier rather than admin-only — this is the "Manage
-    Assignment" button's callback (CWL_ROSTER_PLANNING_PLAN.md "Manage Enrollment" slice 5)."""
+    Assignment" button's callback (CWL_ROSTER_PLANNING.md "Manage Enrollment" slice 5)."""
     async def callback(interaction: discord.Interaction) -> None:
         if not await _check_cwl_admin_or_leader_permission(interaction):
             return
@@ -3752,7 +3752,7 @@ async def _check_cwl_admin_permission(interaction: discord.Interaction) -> bool:
 async def _check_cwl_admin_or_leader_permission(interaction: discord.Interaction) -> bool:
     """Permission re-check for the "Manage Assignment" launch button specifically — admin,
     configured bot admin, a current holder of the guild's Leader/Co-Leader Discord role
-    (CWL_ROSTER_PLANNING_PLAN.md "Manage Enrollment", 2026-08-10), OR a standing CWL Coordinator of
+    (CWL_ROSTER_PLANNING.md "Manage Enrollment", 2026-08-10), OR a standing CWL Coordinator of
     a clan participating this season (2026-08-30). Every other CWL Management button stays on
     _check_cwl_admin_permission() (admin-only), unchanged.
 

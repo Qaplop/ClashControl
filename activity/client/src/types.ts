@@ -2,7 +2,7 @@
 export type ClanConfig = {
   clan_tag: string
   name: string
-  /** CoC-defined (live war_league), never editable here — see CWL_ROSTER_PLANNING_PLAN.md's
+  /** CoC-defined (live war_league), never editable here — see CWL_ROSTER_PLANNING.md's
    * tier fix. Null if the clan hasn't been synced by the CoC API yet. */
   tier: string | null
   participating: boolean
@@ -14,7 +14,7 @@ export type ClanConfig = {
    * backend derives it fresh, see clashcontrol/web_bridge.py's _build_clan_config_payload). Null when
    * this clan isn't shared with anyone. `is_owner` gates whether the Evict action is offered —
    * only the owner guild may remove another guild from a shared clan
-   * (CWL_ROSTER_PLANNING_PLAN.md). */
+   * (CWL_ROSTER_PLANNING.md). */
   shared_with: { is_owner: boolean; other_guild_ids: string[]; other_guild_names: string[] } | null
   /** True when this clan is NOT part of the guild's own CWL family (2026-08-18,
    * CWL_ENROLLMENT_PLAYER_POOL_REDESIGN_PLAN.md rule f) — drives the "Remove" button, which must
@@ -42,7 +42,7 @@ export type ClanConfigPayload = {
 
 /** Which of the three screens to render — set by whichever Discord button fired LAUNCH_ACTIVITY
  * (CACHE.pending_cwl_activity_screen), read once via GET /api/cwl/screen. See
- * CWL_ROSTER_PLANNING_PLAN.md's "Manage Enrollment" architectural decision for why this exists
+ * CWL_ROSTER_PLANNING.md's "Manage Enrollment" architectural decision for why this exists
  * instead of routing by fetched event status. 'player_prefs' (2026-08-23, plans/
  * cwl-personal-hub.md Phase 5a) is CwlPlayerHubView's single button / the /cwl preferences
  * command — member-facing, no admin gate on the bridge side. */
@@ -86,7 +86,7 @@ export type EnrollmentPlayer = {
   // always overwrites it with 'confirmed'/'declined'. 'withdrawn' is legacy-only (2026-08-19: its
   // one writer, the board's now-removed 1-click admin confirm/withdraw control and its POST
   // /api/cwl/enrollment/signup endpoint, was deleted outright — dead code with no real caller,
-  // per CWL_ROSTER_PLANNING_PLAN.md's own "known cleanup opportunity" note) — kept in the type
+  // per CWL_ROSTER_PLANNING.md's own "known cleanup opportunity" note) — kept in the type
   // purely so any pre-existing DB row still carrying it renders without crashing; the board
   // treats it the same as null/unknown rather than giving it its own icon — see
   // enrollmentBoard.ts's isVisibleStatus().
@@ -95,7 +95,7 @@ export type EnrollmentPlayer = {
   th_level: number | null
   th_icon_url: string | null
   // League-adjusted average stars/attack over the player's last 10 CWL attacks. Null until the
-  // backend computes it (CWL_ROSTER_PLANNING_PLAN.md "Manage Enrollment" — player-skill sort).
+  // backend computes it (CWL_ROSTER_PLANNING.md "Manage Enrollment" — player-skill sort).
   skill_score: number | null
   // Plain, unweighted average stars/attack over the same last <=10 CWL attacks skill_score uses
   // — the board's other number-display option (2026-08-14), null under the same "no CWL attack
@@ -186,7 +186,7 @@ export type WaitResponse = { changed: boolean; version: number }
  * `already_shared_with` (clan hits only, 2026-08-15, cross-guild shared CWL clans): the display
  * name of another guild already participating with this clan for the same season, or null if
  * none. Never hides the hit — the admin can still add it, sharing the clan's roster with that
- * other guild (CWL_ROSTER_PLANNING_PLAN.md) — this is just what drives the "already on X's
+ * other guild (CWL_ROSTER_PLANNING.md) — this is just what drives the "already on X's
  * roster, add anyway?" confirmation before the add actually happens. */
 export type GuestSearchResult =
   | { type: 'clan'; clan_tag: string; clan_name: string; clan_tier: string | null; already_shared_with: string | null }

@@ -166,7 +166,7 @@ retained one ~43.9 us/clan.
 `coc.Timestamp` string, which embeds a `seconds_until=` countdown recomputed at every
 `str()` — so it missed for every clan that had just been polled, i.e. exactly the ones it
 existed to serve. Anything derived from a war object is volatile by default: see
-`COPILOT_PITFALLS_COOKBOOK.md` Pitfall 55 before keying, hashing, or diffing on it.
+[COPILOT_PITFALLS_COOKBOOK.md](COPILOT_PITFALLS_COOKBOOK.md) Pitfall 55 before keying, hashing, or diffing on it.
 
 ## Rule of thumb
 
@@ -333,7 +333,7 @@ Four things will mislead you if you don't correct for them:
 Not its time — its **call count**. It equals the number of loop iterations. Two orders of
 magnitude above normal means round-trip amplification: something is `await`ing per item over
 a data-sized collection. That single number found the storm below; see
-`COPILOT_PITFALLS_COOKBOOK.md` Pitfall 56 for the full pattern and the fix.
+[COPILOT_PITFALLS_COOKBOOK.md](COPILOT_PITFALLS_COOKBOOK.md) Pitfall 56 for the full pattern and the fix.
 
 ### Known, not yet fixed: `simple_member()` is O(n²) with an expensive constant
 
@@ -394,57 +394,14 @@ cover" (Issue 3, 2026-08-08) — but the pauses above appeared **7 minutes after
 within the first two cycles. The growth that makes sweeps expensive happens *inside a
 cycle*; a once-a-day release valve is ~24h too slow for it.
 
-### Step 1 (build 12): collection moved onto our schedule — necessary, not sufficient
+### Step 1 (build 12): collection moved onto our schedule (withdrawn)
 
-> **Superseded in part by build 14 — read the next section too.** This step was written on the
-> premise that the garbage "cannot be designed away, so the only lever is which sweep runs
-> when." That premise was **wrong**, and the two numbers below marked *(dev)* are simulation
-> figures that PROD later falsified. **The policy itself (`gc.disable()` + per-cycle
-> `gc.collect(1)`) was withdrawn 2026-09-08** — see § "`gc.collect(1)` per cycle is a promotion
-> pump". Kept as history only; do not quote its cost figures or re-apply the policy.
-
-coc.py's war graph is cyclic by construction (`WarClan._war`, `ClanWarMember.war`/`.clan`,
-`WarAttack.war`/`.member`), so refcounting cannot free a war *as coc.py hands it to us* —
-matching PROD's observed `collected=320,701` / `273,627`. What this step got wrong was
-concluding that therefore the garbage is unavoidable. It is avoidable: see build 14.
-
-The policy, in three parts:
-
-| When | What | Cost |
-|---|---|---|
-| Startup | `gc.freeze()` the loaded caches, then `gc.disable()` | one-off |
-| **Every cycle** | `gc.collect(1)` in `_post_cycle_cleanup()` | *(dev est. 0.018s — **PROD measured 2.050s**, see below)* |
-| **Nightly** | `unfreeze -> full gc.collect() -> freeze`, in the maintenance window | the only full sweep the process runs |
-
-The per-cycle collect is young-generation only, and that is sufficient *because* automatic
-collection is off: with nothing being promoted on CPython's schedule, the entire war
-population is still young when the cycle ends, so a young-only collect reclaims all of it
-without ever walking the long-lived heap. Simulated over 14 cycles *(dev)*: RSS flat
-(116 -> 120 MB), 311,448 objects reclaimed per cycle, nightly sweep then finding 1,064 objects.
-
-**On PROD it cost 2.050s, not 0.018s** — 508,769 objects at ~240K objects/s. The estimate was
-70x optimistic because it extrapolated from dev instead of applying this document's own
-finding that the server-machine is memory-latency bound. Stalls did drop from 6 per cycle to
-1, which is real; but a 2s stall once per cycle is still a 2s stall, and the sleep window is
-not a safe place to hide one (the bot is idle then, which is when users interact with it).
-That is what build 14 fixes.
-
-**The sleep window is not a safe place to hide a pause.** An early version of this fix put the
-full collect there, reasoning that no cycle work is waiting. That is wrong: the bot is *idle*
-during the sleep window, which is exactly when a user is most likely to be interacting with
-it. Only the nightly maintenance window is genuinely free, because `db_maintenance_mode`
-already blocks Discord commands. Relocating a stall is not the same as removing one.
-*(Caveat, 2026-12-13: `nightly_db_maintenance()` clears `db_maintenance_mode` before it
-returns, so the nightly GC sweep in `run_nightly_maintenance_routine()` actually runs with
-commands unblocked.)*
-
-**Freezing is the wrong tool for churn.** `gc.freeze()` is excellent for the large static
-caches — it makes a full collect measurably free (0.056s -> 0.000s over 1M objects), which is
-why the startup freeze exists. It is wrong for the per-cycle war population, which is rebuilt
-every cycle: freezing that would make its garbage permanent, which is the pile-up the policy
-exists to avoid.
-
-Escape hatch: `GC_AUTOMATIC=1` restores CPython scheduling.
+Build 12 disabled automatic GC and ran `gc.collect(1)` every cycle. On PROD that cost 2.05 s per
+cycle instead of the 0.018 s estimated on DEV, and the policy was withdrawn on 2026-09-08 (see
+"`gc.collect(1)` per cycle is a promotion pump" below). Two lessons from it still hold:
+**relocating a stall is not removing it** (the sleep window is when users interact), and
+**`gc.freeze()` is for genuinely permanent objects only**, never per-cycle churn. Full write-up:
+[clashcontrol/docs/history/PERFORMANCE_TUNING_HISTORY.md](history/PERFORMANCE_TUNING_HISTORY.md).
 
 ### The real fix: stop creating garbage that needs collecting (build 14)
 
@@ -551,7 +508,7 @@ young-generation objects.**
 That is a floor neither of today's fixes can lower. `release_war_object()` acts after Phase 3;
 slicing removes only dead objects. The live population is the ~2,300 `coc.ClanWar` objects held
 in `fetch_results` from the gather until each one's turn in Phase 3 — exactly what
-`plans/tracker-0009-phase1-war-payload-retention.md` removes. **That plan is now the next real
+[plans/tracker-0009-phase1-war-payload-retention.md](../../plans/tracker-0009-phase1-war-payload-retention.md) removes. **That plan is now the next real
 lever on Discord responsiveness**, not just on memory. (Date-gated: not before 2026-09-11.)
 
 **Method warning — dev simulation has mispredicted this box twice, both times optimistically:**
@@ -1008,7 +965,7 @@ by identity". Do not unfreeze to make referrers visible — see the GC policy ab
 ## Stall diagnostics: what blocks the event loop, and was it GC? (tracker #0163)
 
 `[LOOP-LAG]` says THAT the loop stalled; these tools say WHAT was running. Evidence and design:
-`plans/tracker-0163-event-loop-stalls.md` (implemented from its sections 3-4; the fix candidates in section 5
+[plans/tracker-0163-event-loop-stalls.md](../../plans/tracker-0163-event-loop-stalls.md) (implemented from its sections 3-4; the fix candidates in section 5
 wait for PROD data).
 
 | Tool | Log tag | What it tells you |

@@ -1,4 +1,4 @@
-"""Tests for the cross-guild shared CWL clans DB layer (CWL_ROSTER_PLANNING_PLAN.md, 2026-08-15):
+"""Tests for the cross-guild shared CWL clans DB layer (CWL_ROSTER_PLANNING.md, 2026-08-15):
 cwl_shared_clans / cwl_shared_clan_guilds / cwl_shared_clan_players CRUD, and
 find_cwl_clan_participation_across_guilds_sync — the "is this clan already claimed elsewhere"
 check both trigger points (guest-clan add, Start Enrollment) use.

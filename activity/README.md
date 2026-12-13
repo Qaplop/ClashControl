@@ -1,14 +1,13 @@
-# CWL Clan-Config Activity
+# ClashControl Discord Activity
 
-Phase A skeleton of the Discord Activity described in
-`../clashcontrol/docs/CWL_CLAN_CONFIG_ACTIVITY_PLAN.md`. Two independent Node/TypeScript projects,
-deployed to Cloudflare:
+The bot's web UI (CWL clan config, enrollment board, player CWL preferences, landing page), deployed
+to Cloudflare. How it works — components, bridge endpoints, auth model — is in
+[ACTIVITY_ARCHITECTURE.md](../clashcontrol/docs/ACTIVITY_ARCHITECTURE.md); this file is the setup, deploy and operations
+runbook. Two independent Node/TypeScript projects:
 
 - **`server/`** — Cloudflare Worker (Hono). OAuth2 code→token exchange, plus a thin proxy to
-  ClashControl's own bridge API (not wired up until Phase B).
-- **`client/`** — Cloudflare Pages. Plain TypeScript, no framework (see the plan doc for why).
-  Currently just proves the OAuth round-trip: shows "Hello, guild {id}" once launched from
-  inside Discord.
+  ClashControl's bridge API (`clashcontrol/web_bridge.py`).
+- **`client/`** — Cloudflare Pages. Plain TypeScript, no framework.
 
 Both currently install/typecheck/build clean with **zero `npm audit` findings** (last verified
 2026-09-23 against wrangler 4.137, hono 4.13.8, sharp 0.35.4; first verified 2026-08-09 against
@@ -120,7 +119,7 @@ and served by Pages at `/terms` and `/privacy`. The PROD URLs
 (`https://cwl-clan-config-prod.pages.dev/terms` and `/privacy`) are entered in the Developer
 Portal under General Information, where Discord requires them for app verification. They go live
 only with a client `deploy:prod`. Keep `privacy.html` in line with what the bot actually stores (see
-copilot-instructions Rule 15).
+[AGENTS.md](../AGENTS.md) Rule 15).
 
 ## Local development
 
@@ -244,7 +243,7 @@ restarts, at the cost of needing one domain in the same Cloudflare account.
    itself sidesteps that entirely and is what actually revealed the underlying bug the first
    time this failed silently on a real reboot.
 7. **Survive a NAS OS upgrade** (same reasoning as this project's own `Entware sichern` boot task —
-   see `backlog.txt`): anything outside `/volume1` (the actual data volume) is *not* guaranteed
+   see [backlog.txt](../backlog.txt)): anything outside `/volume1` (the actual data volume) is *not* guaranteed
    to survive a NAS OS upgrade — that's a documented incident on this NAS already (a prior NAS OS
    upgrade wiped Entware's `/opt` install). `/usr/local/bin/cloudflared` and `/root/.cloudflared/`
    (cert, tunnel credentials, `config.yml`) are both in that same at-risk category. Move both
@@ -299,7 +298,7 @@ restarts, at the cost of needing one domain in the same Cloudflare account.
    start a service through the symlink immediately, in the same script — that's what makes the
    timing actually matter here.
 8. **Supervise it** (2026-08-14 incident + 2026-08-15 fix — see
-   `../clashcontrol/docs/CWL_CLAN_CONFIG_ACTIVITY_PLAN.md`'s Phase D section for the full narrative):
+   [CWL_CLAN_CONFIG_ACTIVITY_PLAN.md](../plans/implemented/CWL_CLAN_CONFIG_ACTIVITY_PLAN.md)'s Phase D section for the full narrative):
    step 6's raw `cloudflared tunnel ... run ...` line dies silently whenever `cloudflared`'s own
    autoupdate replaces its binary and exits (on by default, ~daily) — the NAS OS's Boot-up trigger
    doesn't notice or restart it, so a routine autoupdate meant 26h of downtime the one time it
@@ -387,5 +386,5 @@ restarts, at the cost of needing one domain in the same Cloudflare account.
 ## Status
 
 All phases (A-E, skeleton through PROD rollout and the workflow redesign) are shipped and
-verified live in both DEV and PROD — see `../clashcontrol/docs/CWL_CLAN_CONFIG_ACTIVITY_PLAN.md` for
+verified live in both DEV and PROD — see [CWL_CLAN_CONFIG_ACTIVITY_PLAN.md](../plans/implemented/CWL_CLAN_CONFIG_ACTIVITY_PLAN.md) for
 the full phase-by-phase history. This file's "PROD rollout" section above is Phase D.

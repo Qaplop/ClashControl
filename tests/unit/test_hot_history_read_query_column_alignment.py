@@ -1,5 +1,5 @@
 """Regression test for the READ-side counterpart of the 2026-08-14 hot/history
-column-order-drift incident (Cardinal Rule 1, .github/copilot-instructions.md; full writeup in
+column-order-drift incident (Cardinal Rule 1, AGENTS.md; full writeup in
 clashcontrol/docs/DATABASE_ARCHITECTURE.md's "Hot/History DB Split" section).
 
 The 2026-08-14 fix (`_explicit_column_list()`, `WarHistoryDB._migrate_date_window_batched`)

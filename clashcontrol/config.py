@@ -387,7 +387,7 @@ class BotConfig:
     web_bridge_port: int = 0
     web_bridge_secret: str = field(default="", repr=False)  # see the repr=False note on coc_email
 
-    # CWL roster-planning feature (CWL_ROSTER_PLANNING_PLAN.md): while True, any CWL-related DM
+    # CWL roster-planning feature (CWL_ROSTER_PLANNING.md): while True, any CWL-related DM
     # (signup confirm/opt-out blast, enrollment/assignment notifications) is only actually
     # delivered to CONFIG.server_admin's own Discord account — every other resolved recipient is
     # skipped (their DB rows are still written; only DM *delivery* is guarded, so the data stays

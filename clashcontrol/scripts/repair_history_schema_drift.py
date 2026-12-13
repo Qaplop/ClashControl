@@ -1,6 +1,6 @@
 """
 One-time repair for the 2026-08-14 hot/history schema-drift incident (Cardinal Rule 1,
-.github/copilot-instructions.md; full writeup in clashcontrol/docs/DATABASE_ARCHITECTURE.md's
+AGENTS.md; full writeup in clashcontrol/docs/DATABASE_ARCHITECTURE.md's
 "Hot/History DB Split" section -> "Incident: silent column-order divergence...").
 
 `main.war_attacks`/`war_summary` and their `history.*` counterparts had silently diverged in

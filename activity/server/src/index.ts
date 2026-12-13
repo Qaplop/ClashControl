@@ -147,7 +147,7 @@ api.post('/cwl/clan-config', async (c) => {
   return c.json(await upstream.json(), upstream.status as 200 | 400 | 403 | 500)
 })
 
-// "Manage Enrollment" (CWL_ROSTER_PLANNING_PLAN.md, 2026-08-10) — four routes, same
+// "Manage Enrollment" (CWL_ROSTER_PLANNING.md, 2026-08-10) — four routes, same
 // verify-identity-then-proxy pattern as /cwl/clan-config above. /cwl/screen deliberately skips
 // nothing security-relevant by not checking BRIDGE_URL/BRIDGE_SECRET differently — it goes
 // through the exact same proxy path, just to a cheaper bridge endpoint.

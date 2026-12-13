@@ -71,7 +71,7 @@ class _DiscordReconnectFilter(logging.Filter):
 # typing) — the older interaction token is already invalid by the time we try to answer it.
 # discord.py's own comment there is "Suppress exception since it can't be handled anyway"; it
 # already swallows the exception, it just also logs it at ERROR level. Not a bug in our
-# autocomplete handlers, and became newly visible once Phase 0b (CWL_ROSTER_PLANNING_PLAN.md)
+# autocomplete handlers, and became newly visible once Phase 0b (CWL_ROSTER_PLANNING.md)
 # started allowing autocomplete-bearing commands like /list to be invoked from DMs.
 class _AutocompleteExpiredInteractionFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
@@ -2577,7 +2577,7 @@ async def main() -> None:
     except Exception as e:
         logging.error(f"Error in war notifications: {e}")
 
-    # CWL switch verification + escalating alarms (Phase 6, CWL_ROSTER_PLANNING_PLAN.md). Placed
+    # CWL switch verification + escalating alarms (Phase 6, CWL_ROSTER_PLANNING.md). Placed
     # next to the war-notification reminders above because it's the same kind of thing — a periodic,
     # best-effort DM reminder pass — and, like them, deliberately BEFORE the Discord-health gate:
     # its lock detection and switch detection are pure DB work that must keep running during an
@@ -3908,7 +3908,7 @@ async def _setup_hook():
     QBcore.bot.add_view(RegistrationView())
     logging.info("[SETUP_HOOK] Registered persistent RegistrationView for restart-surviving buttons")
 
-    # CWL Management Hub message (CWL_ROSTER_PLANNING_PLAN.md Phase 1) — same restart-survival
+    # CWL Management Hub message (CWL_ROSTER_PLANNING.md Phase 1) — same restart-survival
     # reasoning as RegistrationView above: a single generic dispatch instance resolves guild
     # context per-click rather than being constructed per-guild.
     from clashcontrol.ui_cwl_roster import CwlManagementHubView
@@ -3921,7 +3921,7 @@ async def _setup_hook():
     QBcore.bot.add_view(CwlPlayerHubView())
     logging.info("[SETUP_HOOK] Registered persistent CwlPlayerHubView for restart-surviving buttons")
 
-    # CWL template-copy DM confirm/opt-out buttons (CWL_ROSTER_PLANNING_PLAN.md Phase 2) — a
+    # CWL template-copy DM confirm/opt-out buttons (CWL_ROSTER_PLANNING.md Phase 2) — a
     # DynamicItem, not add_view(): the custom_id itself carries the per-DM state (action/
     # event_id/player_tag), so a bot restart between sending the DM and a member clicking it
     # still resolves correctly instead of leaving a dead button until the next repost cycle
@@ -4910,7 +4910,7 @@ async def on_message(message: discord.Message) -> None:
     Fulfils the long-standing backlog item ("Add on_message handler for DM so that
     bot can reply to direct chat input from users") as the first slice of the CWL
     roster planning feature's Phase 0 (DM interaction foundation) — see
-    CWL_ROSTER_PLANNING_PLAN.md. Deliberately narrow: not a chatbot, no NLU/intent
+    CWL_ROSTER_PLANNING.md. Deliberately narrow: not a chatbot, no NLU/intent
     parsing, just a pointer back to /help for free text sent directly to the bot in
     a DM. Slash commands typed from DMs go through normal application-command
     dispatch, not this handler.
@@ -5463,7 +5463,7 @@ async def repost_playerregistration_messages(*, only_if_not_bottom: bool = False
 async def repost_cwl_management_messages(*, only_if_not_bottom: bool = False, bump_cooldown_seconds: int = PLAYERREGISTRATION_BUMP_COOLDOWN_SECONDS, guild_id: Optional[int] = None) -> None:
     """
     Repost CWL Management Hub messages for guilds with the hub enabled
-    (CWL_ROSTER_PLANNING_PLAN.md Phase 1) — the admin-facing anchored message showing the
+    (CWL_ROSTER_PLANNING.md Phase 1) — the admin-facing anchored message showing the
     cwl_settings/cwl_management screens (entry point b; /clan management's own mode dropdown
     is entry point a, sharing the exact same content/component builders).
 

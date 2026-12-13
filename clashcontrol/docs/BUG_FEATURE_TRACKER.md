@@ -1,6 +1,6 @@
 # Bug/Feature Tracker
 
-Implements `BUG_FEATURE_TRACKER_PLAN.md` (the full design doc — read it for the "why" behind
+Implements [BUG_FEATURE_TRACKER_PLAN.md](../../plans/implemented/BUG_FEATURE_TRACKER_PLAN.md) (the full design doc — read it for the "why" behind
 every decision below; this doc is the day-to-day reference for working on the shipped code).
 
 ## Architecture at a glance
@@ -97,7 +97,7 @@ apply, but Rule 14 named-column access still does):
   `set_tracker_testcases()` (replace) remains only as a test fixture helper.
 
 There is no cap on how many open items one reporter can have — `/bug`/`/feature` always opens
-the modal (removed 2026-08-22 per the project owner's request; see `BUG_FEATURE_TRACKER_PLAN.md`
+the modal (removed 2026-08-22 per the project owner's request; see [BUG_FEATURE_TRACKER_PLAN.md](../../plans/implemented/BUG_FEATURE_TRACKER_PLAN.md)
 for the original rationale).
 
 Status lifecycle:
@@ -222,7 +222,7 @@ item embed's own "Reported by `<@agent:Qaplop>`" header already uses without com
 address entirely was worse than showing it as plain, informative text.
 
 `TrackerReplyModal.reply_input` is a `discord.ui.Label`-wrapped `TextInput` (see
-`clashcontrol/docs/CODE_STRUCTURE.md`'s "Text Input Labels" section) — ticket #0105 was a live crash
+[clashcontrol/docs/CODE_STRUCTURE.md](CODE_STRUCTURE.md)'s "Text Input Labels" section) — ticket #0105 was a live crash
 from a `Label.text` over Discord's 45-char cap (`In data.components.0.label: Must be between 1
 and 45 in length`), which 400'd the modal open on literally every click since the label text is
 baked into the class body and evaluated at import time, not per-request. Extra guidance text
@@ -356,7 +356,7 @@ with every child disabled, so the guard-set and the "buttons visibly gone" respo
 atomic step. Persistent `DynamicItem` buttons (a fresh Python object per click, no `self` state
 to flag) instead re-check persisted DB state before acting, e.g.
 `TrackerItemButton._invite_requestor` checking `access_grant_pending`. See Pitfall 41,
-`clashcontrol/docs/COPILOT_PITFALLS_COOKBOOK.md`, for the full writeup — apply the same pattern to any
+[clashcontrol/docs/COPILOT_PITFALLS_COOKBOOK.md](COPILOT_PITFALLS_COOKBOOK.md), for the full writeup — apply the same pattern to any
 new side-effecting callback added here.
 
 - `/bug`, `/feature` (`QBdiscordcmds.py`) — thin wrappers around `start_tracker_item()`.
@@ -402,7 +402,7 @@ entire purpose, so the click must replace that same message (`interaction.respon
 `interaction.edit_original_response(..., view=None)`), never `interaction.followup.send(...)`,
 which leaves the original prompt behind with its now-stale controls still visibly clickable while
 a second, disconnected message appears below it (Pitfall 2,
-`clashcontrol/docs/COPILOT_PITFALLS_COOKBOOK.md`). `ConfirmForceMoveView._on_yes` shares its result text
+[clashcontrol/docs/COPILOT_PITFALLS_COOKBOOK.md](COPILOT_PITFALLS_COOKBOOK.md)). `ConfirmForceMoveView._on_yes` shares its result text
 with the ordinary Pass-button/Move-to-Done completion path via `_build_testcases_moved_message()`
 (pure text/view builder) — `_send_testcases_moved_followup()` (new message) is for those two,
 which are layered on top of the *permanent* test-case list message and correctly stay a separate
@@ -665,13 +665,13 @@ directory.
   "description": "...", "priority": "HIGH"|"MEDIUM"|"LOW"}]}` — priority is optional per case
   (defaults to MEDIUM), pick it based on how critical that specific case is to verify — when MCP
   isn't wired up in the session) — see
-  `.github/copilot-instructions.md` Cardinal Rule 15. Posting the test case is what actually
+  [AGENTS.md](../../AGENTS.md) Cardinal Rule 15. Posting the test case is what actually
   drives `post_test_cases()`'s automatic `implemented → testing` transition; skipping it leaves
   the item in a state the tracker's own lifecycle doesn't expect anyone to leave it in.
 
 ## See also
 
-- `BUG_FEATURE_TRACKER_PLAN.md` — the full design doc (UX walkthrough, alternatives considered,
+- [BUG_FEATURE_TRACKER_PLAN.md](../../plans/implemented/BUG_FEATURE_TRACKER_PLAN.md) — the full design doc (UX walkthrough, alternatives considered,
   every decision's rationale).
-- `clashcontrol/docs/DATABASE_ARCHITECTURE.md` § Bug/Feature Tracker — table definitions.
-- `clashcontrol/docs/COPILOT_PITFALLS_COOKBOOK.md` — the expiring-CDN-attachment-URL pitfall.
+- [clashcontrol/docs/DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md) § Bug/Feature Tracker — table definitions.
+- [clashcontrol/docs/COPILOT_PITFALLS_COOKBOOK.md](COPILOT_PITFALLS_COOKBOOK.md) — the expiring-CDN-attachment-URL pitfall.

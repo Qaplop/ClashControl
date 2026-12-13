@@ -1,4 +1,4 @@
-"""Tests for the CWL roster planning UI layer (CWL_ROSTER_PLANNING_PLAN.md Phase 1):
+"""Tests for the CWL roster planning UI layer (CWL_ROSTER_PLANNING.md Phase 1):
 the shared cwl_settings/cwl_management content layer, both entry points
 (ClanManagementView's mode dropdown and CwlManagementHubView), and the
 "Configure Participating Clans" button's LAUNCH_ACTIVITY callback (the web Activity is now
@@ -2351,7 +2351,7 @@ async def test_notify_new_members_button_present_when_someone_missing_dm(db):
 
 
 # ---------------------------------------------------------------------------
-# "Start CWL" button gating (Phase 5, CWL_ROSTER_PLANNING_PLAN.md)
+# "Start CWL" button gating (Phase 5, CWL_ROSTER_PLANNING.md)
 # ---------------------------------------------------------------------------
 
 def _announce_rosters_button(view: discord.ui.View):
@@ -2517,7 +2517,7 @@ async def test_start_enrollment_button_disabled_without_participating_clans(db):
 @pytest.mark.asyncio
 async def test_start_enrollment_button_replaced_by_manage_assignment_once_signup_open(db):
     """Once enrollment has started, the row-3 slot flips to a single dynamically-labeled
-    "Manage Assignment" button (CWL_ROSTER_PLANNING_PLAN.md "Manage Enrollment" slice 5) — the
+    "Manage Assignment" button (CWL_ROSTER_PLANNING.md "Manage Enrollment" slice 5) — the
     old "Start Enrollment" custom_id no longer exists at all, rather than sticking around
     disabled."""
     from clashcontrol.cache_manager import CACHE
@@ -3259,7 +3259,7 @@ class TestCwlReminderResponseButton:
 
 # ---------------------------------------------------------------------------
 # find_active_cwl_participation — the guild-clan-removal safety check
-# (CWL_ROSTER_PLANNING_PLAN.md, 2026-08-10 fix)
+# (CWL_ROSTER_PLANNING.md, 2026-08-10 fix)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.discord
@@ -3372,7 +3372,7 @@ async def test_clan_management_view_refresh_cwl_view_also_refreshes_the_hub(monk
 
 # ---------------------------------------------------------------------------
 # resolve_prior_cwl_assignments — "Manage Enrollment" auto-assignment seed
-# (CWL_ROSTER_PLANNING_PLAN.md, 2026-08-10; redesigned player-centric 2026-08-14)
+# (CWL_ROSTER_PLANNING.md, 2026-08-10; redesigned player-centric 2026-08-14)
 # ---------------------------------------------------------------------------
 
 async def _seed_cwl_war(

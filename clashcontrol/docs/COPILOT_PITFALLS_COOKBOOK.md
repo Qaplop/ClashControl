@@ -1,7 +1,7 @@
 # Copilot Pitfalls Cookbook (ClashControl)
 
 Purpose: keep short, copy-pasteable snippets for common mistakes.
-This is referenced by ../.github/copilot-instructions.md to keep the playbook short.
+This is referenced by [AGENTS.md](../../AGENTS.md) to keep the playbook short.
 
 Note on doc links: use plain text paths only (no markdown links).
 
@@ -24,7 +24,7 @@ self._build_select(selected_value=selected_value)
 await interaction.response.edit_message(view=self)
 ```
 
-See also: ../clashcontrol/docs/CODE_STRUCTURE.md § Select Dropdown Persistence
+See also: [CODE_STRUCTURE.md](CODE_STRUCTURE.md) § Select Dropdown Persistence
 
 ---
 
@@ -57,7 +57,7 @@ except Exception:
 await interaction.response.send_message("Step 2", ephemeral=True)
 ```
 
-See also: ../clashcontrol/docs/CODE_STRUCTURE.md § Discord.py Patterns
+See also: [CODE_STRUCTURE.md](CODE_STRUCTURE.md) § Discord.py Patterns
 
 ---
 
@@ -85,7 +85,7 @@ Public channel: pass only `guild_id`.
 await channel.send(t("some.key", guild_id=guild_id))
 ```
 
-See also: ../clashcontrol/docs/CODE_STRUCTURE.md § Discord.py Patterns
+See also: [CODE_STRUCTURE.md](CODE_STRUCTURE.md) § Discord.py Patterns
 
 ---
 
@@ -109,7 +109,7 @@ else:
     await interaction.response.send_message("OK", ephemeral=True)
 ```
 
-See also: ../clashcontrol/docs/CODE_STRUCTURE.md § Discord.py Patterns (Single-Message Flow, Double-Click Guard)
+See also: [CODE_STRUCTURE.md](CODE_STRUCTURE.md) § Discord.py Patterns (Single-Message Flow, Double-Click Guard)
 
 ---
 
@@ -160,7 +160,7 @@ for k, v in user_data.items():
 CACHE.user_accounts[user_id] = ordered
 ```
 
-See also: ../clashcontrol/docs/CODE_STRUCTURE.md § Cache Management
+See also: [CODE_STRUCTURE.md](CODE_STRUCTURE.md) § Cache Management
 
 ---
 
@@ -192,7 +192,7 @@ rows = CACHE.db_manager.get_clan_attack_history_sync(clan_tag, month, year)
 
 One-off scripts under `clashcontrol/scripts/` may use direct sqlite3 for offline validation/repair.
 
-See also: ../clashcontrol/docs/DATABASE_ARCHITECTURE.md
+See also: [DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md)
 
 ---
 
@@ -330,7 +330,7 @@ all cleanup (DB close, bot.close) has been awaited.
 
 See also: ClashControl.py `periodic_main()` exit-code block
 
-See also: ../clashcontrol/docs/DATABASE_ARCHITECTURE.md § Migration Principles (Principle 4)
+See also: [DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md) § Migration Principles (Principle 4)
 
 ---
 
@@ -360,7 +360,7 @@ The `is_deleted` flag is set by `_mark_clan_deleted()` in QBhelperfunctions.py a
 automatically by `_update_clan_metadata()` in clashcontrol/coc_cache.py on any successful
 `GET /clans/{tag}`. Do NOT add `is_deleted` to `_ESSENTIAL_CLAN_FIELDS`.
 
-See also: ../clashcontrol/docs/CLAN_WAR_TRACKING.md § Clan Deletion Detection
+See also: [CLAN_WAR_TRACKING.md](CLAN_WAR_TRACKING.md) § Clan Deletion Detection
 
 ## Pitfall 15: `bot.get_channel()` returning `None` does NOT mean the channel was deleted
 
@@ -663,7 +663,7 @@ mid-cycle or per-cycle — only nightly, after a full collect, per the caveat ab
 between a frozen baseline object and new post-freeze churn would never collect otherwise, so
 re-freezing has to follow a real sweep, not run on its own schedule).
 
-**Follow-up 2 (2026-08-17, CWL_PROD_PERFORMANCE_FIX_PLAN.md P2 Step 10)**: raised the gen-2
+**Follow-up 2 (2026-08-17, [CWL_PROD_PERFORMANCE_FIX_PLAN.md](../../plans/implemented/CWL_PROD_PERFORMANCE_FIX_PLAN.md) P2 Step 10)**: raised the gen-2
 threshold multiplier from the default 10 to 20 — `gc.set_threshold(700, 10, 20)`, set once at
 startup right before the freeze above (gen-0/gen-1 left at their defaults; only gen-2's own
 allocation-threshold-triggered frequency changes). Halves how often an automatic gen-2 sweep fires
@@ -926,7 +926,7 @@ the exception type itself is reused for routine conditions elsewhere. Reverted t
 
 ## Pitfall 25: Enabling Discord Activities breaks the next global command sync — `discord.py` has no model of the auto-created Entry Point command
 
-Symptom (2026-08-09, `CWL_CLAN_CONFIG_ACTIVITY_PLAN.md` Phase D): restarting the PROD bot right
+Symptom (2026-08-09, [CWL_CLAN_CONFIG_ACTIVITY_PLAN.md](../../plans/implemented/CWL_CLAN_CONFIG_ACTIVITY_PLAN.md) Phase D): restarting the PROD bot right
 after enabling Activities in the Developer Portal for the PROD application (a routine Phase D
 step, needed to launch the CWL Clan-Config web Activity) crashed the whole process on startup:
 
@@ -1069,7 +1069,7 @@ call (a 3-month main+history SQL aggregation, run once per tile hover) were all 
 def`/direct calls running full DB-query sequences and O(n) cache scans on the event loop — the
 "lower risk, WAL lets reads proceed concurrently" note above is about a read racing a WRITER's
 lock, not about a slow read blocking the loop itself, which is the actual failure mode: escalating
-multi-second gen-2 GC pauses and 3x Discord gateway heartbeat misses (`CWL_PROD_PERFORMANCE_FIX_PLAN.md`).
+multi-second gen-2 GC pauses and 3x Discord gateway heartbeat misses ([CWL_PROD_PERFORMANCE_FIX_PLAN.md](../../plans/implemented/CWL_PROD_PERFORMANCE_FIX_PLAN.md)).
 Fixed with the same Pattern A treatment (`_search_cwl_guests_sync`/`_build_enrollment_payload_sync`/
 `_build_clan_config_payload_sync`, one bundled `to_thread()` hop per handler) plus, for the guest
 search specifically, a single-flight/newest-wins guard per `(guild_id, discord_user_id)` so a burst
@@ -1432,7 +1432,7 @@ adjacent case (in-family clan transfers) it was never actually meant to touch.
 
 ## Pitfall 34: a Discord attachment's CDN URL is signed and expires — download it the moment you receive it, not when you're ready to use it
 
-Design-time trap identified while building the bug/feature tracker (`BUG_FEATURE_TRACKER_PLAN.md`
+Design-time trap identified while building the bug/feature tracker ([BUG_FEATURE_TRACKER_PLAN.md](../../plans/implemented/BUG_FEATURE_TRACKER_PLAN.md)
 §3.3, §2.2), not (yet) a confirmed live incident — documented here because it's exactly the kind
 of thing that silently breaks weeks after shipping, the first time someone leaves a Discord modal
 open for a few minutes with attachments already selected.
@@ -1574,7 +1574,7 @@ that row actually changed.
 
 ## Pitfall 38: a persistent Discord button is a FOREIGN KEY into the DB — the row must outlive the message
 
-> **Status: fixed 2026-08-22** (`plans/implemented/tracker-0016-dead-signup-dm-buttons.md`).
+> **Status: fixed 2026-08-22** ([plans/implemented/tracker-0016-dead-signup-dm-buttons.md](../../plans/implemented/tracker-0016-dead-signup-dm-buttons.md)).
 
 **Symptom (tracker #0016, live):** users clicking the Confirm/Opt-Out buttons on their CWL
 sign-up DM got *"⚠️ This sign-up is no longer valid (the season may have been deleted)"* — for
@@ -1631,8 +1631,8 @@ contract — enumerate every sender and make the write an invariant of sending.
 
 ## Pitfall 37: `cwl_signups` is an enrollment-time SNAPSHOT — re-resolve its `discord_id` on read
 
-> **Status: fixed 2026-08-22** (`plans/implemented/cwl-board-stale-link-and-whois-timeout.md`,
-> then `plans/implemented/cwl-dmed-discord-id-rename.md`). All four read paths resolve the live
+> **Status: fixed 2026-08-22** ([plans/implemented/cwl-board-stale-link-and-whois-timeout.md](../../plans/implemented/cwl-board-stale-link-and-whois-timeout.md),
+> then [plans/implemented/cwl-dmed-discord-id-rename.md](../../plans/implemented/cwl-dmed-discord-id-rename.md)). All four read paths resolve the live
 > owner from `user_players`, the carry-forward writers resolve at the write boundary, and the
 > column itself is now named **`dmed_discord_id`** on all three snapshot tables — so it can only
 > be read as what it is (who we DMed), never mistaken for ownership again. The "Why" below
@@ -1739,7 +1739,7 @@ thread — visibly, since the mention fix landed in the same deploy (see the cha
 
 **Why:** `clashcontrol/ui_tracker.py`'s bug/feature tracker is meant to be PROD-only —
 `CONFIG.tracker_enabled` is hard-coded `not is_dev_mode` specifically so DEV never registers
-`/bug`/`/feature` (see `BUG_FEATURE_TRACKER.md`'s "Architecture at a glance"). The 👍-reaction
+`/bug`/`/feature` (see [BUG_FEATURE_TRACKER.md](BUG_FEATURE_TRACKER.md)'s "Architecture at a glance"). The 👍-reaction
 sign-off shortcut is wired as `on_raw_reaction_add` in `ClashControl.py`, registered unconditionally
 under the assumption that it'd be a harmless no-op on DEV — reasoning copied from the adjacent
 `DynamicItem` button registration, which really is safe on DEV: a component **interaction**
@@ -1904,7 +1904,7 @@ just because the same variable is reused between the two.
 
 ## Pitfall 43: assuming a renamed persistent view's `custom_id`s need a dedicated repair pass — check whether the STARTUP repost is already unconditional first
 
-**Symptom (2026-08-23, found while implementing plans/implemented/cwl-personal-hub.md's Phase 2d):**
+**Symptom (2026-08-23, found while implementing [plans/implemented/cwl-personal-hub.md](../../plans/implemented/cwl-personal-hub.md)'s Phase 2d):**
 renaming `CwlManagementHubView`'s three `custom_id`s (`cwl_hub_mode_settings` etc. →
 `cwl_admin_hub_mode_settings` etc., to retire a prefix collision with an unrelated feature's own
 config columns) looked like it needed a one-time forced-repost repair with a persisted per-guild
@@ -2553,7 +2553,7 @@ default*.
 > 68.5s → 66.0s at matched load, inside noise. It looked like the dominant cost only because
 > cProfile's overhead is proportional to call count and this bug was almost pure call count.
 > Fix it for correctness and to stop the cost scaling with a growing pool; do not sell it as
-> a speed-up. See `PERFORMANCE_TUNING.md`, "The trap". The Discord unresponsiveness in the
+> a speed-up. See [PERFORMANCE_TUNING.md](PERFORMANCE_TUNING.md), "The trap". The Discord unresponsiveness in the
 > symptom below turned out to be **gen-2 GC**, not this — same document.
 
 **Symptom:** the event loop spins hundreds of thousands of times per cycle while CPU looks
@@ -2604,7 +2604,7 @@ to run one trivial `SELECT 1`.
   `tests/integration/test_ensure_clans_bulk.py` for the counting-connection-wrapper pattern.
 - To find these: cProfile the event-loop thread and look at the **`epoll.poll` call count**,
   not the time. Loop iterations two orders of magnitude above normal mean round-trip
-  amplification somewhere. See `PERFORMANCE_TUNING.md`.
+  amplification somewhere. See [PERFORMANCE_TUNING.md](PERFORMANCE_TUNING.md).
 
 ---
 
@@ -2645,7 +2645,7 @@ longer existed, and the code was doing net harm.
   GC generations, `sys.getsizeof` on containers, dict/set ordering assumptions, and the
   free-threading build's changed refcount semantics.
 
-**See also:** `PERFORMANCE_TUNING.md`, "Discord unresponsiveness during cycles is gen-2 GC",
+**See also:** [PERFORMANCE_TUNING.md](PERFORMANCE_TUNING.md), "Discord unresponsiveness during cycles is gen-2 GC",
 for the policy that replaced this call and the measurements behind it.
 
 ---
@@ -2691,7 +2691,7 @@ beats deferred collection.
   assert that the graph *is* still cyclic, so the day the library drops its back-references you
   find out and can delete the workaround.
 
-**See also:** `PERFORMANCE_TUNING.md` ("The real fix: stop creating garbage that needs
+**See also:** [PERFORMANCE_TUNING.md](PERFORMANCE_TUNING.md) ("The real fix: stop creating garbage that needs
 collecting") for the full measurement trail, and Pitfall 57 for the GC-tuning-across-versions
 trap met on the way to this.
 
@@ -2745,7 +2745,7 @@ comparison runs, so the one case where they disagreed was the one case the compa
 Differential testing only covers the region both paths reach — read the two implementations side
 by side for the rest.
 
-**See also:** `plans/tracker-0009-phase1-war-payload-retention.md` §10 for the full staged
+**See also:** [plans/tracker-0009-phase1-war-payload-retention.md](../../plans/tracker-0009-phase1-war-payload-retention.md) §10 for the full staged
 record, and Pitfall 55 for the related trap of comparing values a replay has made circular.
 
 ---
@@ -2878,7 +2878,7 @@ operation: it still joins the WAL index.
   DEV box for exactly this purpose. Reaching past it for freshness bought a few hours of
   currency and cost an outage.
 
-**See also:** Cardinal Rule 18 in `.github/copilot-instructions.md`; Pitfall 61 for the adjacent
+**See also:** Cardinal Rule 18 in [AGENTS.md](../../AGENTS.md); Pitfall 61 for the adjacent
 mistake of mutating an object whose ownership was assumed rather than established; Pitfall 64 for
 the same permission-vs-mechanism distinction from the other direction.
 
@@ -3039,7 +3039,7 @@ point of view (the modal just never appears) while the bot log shows `discord.er
 **What happened (2026-09-06, tracker item #0105):** `TrackerReplyModal.reply_input`
 (`clashcontrol/ui_tracker.py`, added for ticket #0102 two days earlier) was built with
 `discord.ui.Label(text="Your reply (optional — leave blank to just grant/invite without a
-message)", ...)` — 76 characters. `clashcontrol/docs/CODE_STRUCTURE.md` already documents "`Label.text`
+message)", ...)` — 76 characters. [clashcontrol/docs/CODE_STRUCTURE.md](CODE_STRUCTURE.md) already documents "`Label.text`
 is the visible field label (max 45 chars)" in its Select-Menus-Inside-Modals section, but that
 line describes the LIMIT, not a way to catch a violation of it — nothing in the test suite
 constructs `TrackerReplyModal` and asserts on `reply_input.text`'s length, and neither pyright nor
@@ -3059,7 +3059,7 @@ with no exception surfaced anywhere the admin could see (Discord just never open
   in `tests/discord/test_ui_tracker_items.py` — this is the kind of length constraint a linter
   won't catch and a human skim of the string easily misjudges ("that doesn't LOOK like 76 chars").
 - **Documenting a limit once, in one file, does not mean future code respects it.** This same
-  repo already had the 45-char cap written down (`CODE_STRUCTURE.md`) when this bug shipped two
+  repo already had the 45-char cap written down ([CODE_STRUCTURE.md](CODE_STRUCTURE.md)) when this bug shipped two
   days after the doc was updated for the SAME feature area. A rule worth documenting for
   discovery is also worth a cheap runtime/test check wherever the pattern gets reused, not just a
   comment for the next reader to remember.

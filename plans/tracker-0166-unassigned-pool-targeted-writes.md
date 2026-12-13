@@ -169,7 +169,7 @@ path on PROD without changing data.
 3. coc_cache: `db_changed`/`mem_changed` split; per-owner dirty lists; pool via `persist_players`.
 4. QBdiscocmdshelper: the four command sites (table 2.3).
 5. Counter + `[POOL-DRIFT]` nightly check (2.4).
-6. Tests (section 4), changelog, `BOT_BUILD` bump, doc note in `clashcontrol/docs/DATABASE_ARCHITECTURE.md`
+6. Tests (section 4), changelog, `BOT_BUILD` bump, doc note in [clashcontrol/docs/DATABASE_ARCHITECTURE.md](../clashcontrol/docs/DATABASE_ARCHITECTURE.md)
    (its `user_players` section) about the pool's row-level write rule and that
    `coc_role` is memory-only.
 7. Manual test case on the tracker item before marking implemented. Owner deploys.

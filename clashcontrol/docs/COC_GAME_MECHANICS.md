@@ -180,7 +180,7 @@ Do NOT use markdown links inside this file (plain text paths only per project st
 ## Clan Capital Raid Weekends
 
 Verified 2026-09-22 against a live `GET /clans/{tag}/capitalraidseasons` response and confirmed
-by the project owner in-game. Implementation plan: `../../plans/implemented/tracker-0115-capital-raid-leaderboards.md`
+by the project owner in-game. Implementation plan: [tracker-0115-capital-raid-leaderboards.md](../../plans/implemented/tracker-0115-capital-raid-leaderboards.md)
 (implemented 2026-09-22, build 52).
 
 - **Clock:** one season per week, Fri 07:00 UTC → Mon 07:00 UTC (`startTime`/`endTime`).
@@ -208,6 +208,6 @@ by the project owner in-game. Implementation plan: `../../plans/implemented/trac
 - **Pagination:** `limit=1` returns just the newest season. `paging.cursors.after`/`before`
   are opaque, position-based cursors, only one of which may be passed per request.
 - **coc.py:** `Client.get_raid_log()` wraps the endpoint, but `RaidLogEntry` objects are
-  reference cycles (see `PERFORMANCE_TUNING.md` GC policy). Prefer
+  reference cycles (see [PERFORMANCE_TUNING.md](PERFORMANCE_TUNING.md) GC policy). Prefer
   `coc_client.http.get_clan_raid_log(tag, limit=1)`, which returns the raw dict (don't mutate
   it: it's coc.py's cached object).

@@ -1,5 +1,5 @@
 """Tests for the "clan removed from guild while still in an active CWL lineup" safety check
-(CWL_ROSTER_PLANNING_PLAN.md, 2026-08-10 fix) — MemberClansConfigurationView._on_apply() and
+(CWL_ROSTER_PLANNING.md, 2026-08-10 fix) — MemberClansConfigurationView._on_apply() and
 CwlLineupRemovalConfirmView in ui_clan_management.py.
 
 Live-tested gap this closes: an admin removed clans from the guild's member-clan list, but the

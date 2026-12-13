@@ -2,8 +2,8 @@
 One-time retroactive backfill for the `_sync_group_track_war_updates()` gap.
 
 Background (see changelog.txt 2026-08-08 (2)/(4), clashcontrol/docs/CLAN_WAR_TRACKING.md
-write-path 7, and clashcontrol/docs/CWL_ROUND_TRACKING_PLAN.md "Why war_summary coverage
-is inherently asymmetric"):
+write-path 7, and clashcontrol/docs/CLAN_WAR_TRACKING.md "war_summary coverage
+is asymmetric by design"):
 
     `_sync_group_track_war_updates()` (clashcontrol/cache_manager.py) corrects a CWL
     group's `clans.track_war_updates` / `clans.war_league` the moment the group's
@@ -49,7 +49,7 @@ is inherently asymmetric"):
     an in-progress season.
 
 IMPORTANT — CACHE.clan_name_cache is the live bot's single source of truth at
-runtime (Cardinal Rule 2, .github/copilot-instructions.md). This script writes
+runtime (Cardinal Rule 2, AGENTS.md). This script writes
 directly to the `clans` table (bypassing CACHE, the same pattern the historical
 one-time `promote_master_clans.py` script used for the 2026-06-24 incident this
 mirrors) — the running bot process will NOT see any corrections until it is

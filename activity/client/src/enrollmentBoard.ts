@@ -294,7 +294,7 @@ const ORPHANED_COLUMN_TAG = '__orphaned__'
 /**
  * Renders the CWL "Manage Assignment" board — participating clans as drag-and-drop columns plus
  * an "Unassigned" pool, each player a compact card: TH icon + level, name, skill score, and a
- * read-only signup-status icon (CWL_ROSTER_PLANNING_PLAN.md "Manage Enrollment" slice 4).
+ * read-only signup-status icon (CWL_ROSTER_PLANNING.md "Manage Enrollment" slice 4).
  *
  * There is no Confirm/Withdraw control here — a signup's status is entirely the member's own
  * doing via their DM response, never something the clan lead sets on their behalf from this

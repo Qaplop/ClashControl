@@ -5,14 +5,14 @@ Status: **Deferred** — full rescan kept intentionally. Revisit if archive_scan
 grows significantly above the current ~1s baseline (see "When to revisit" below).
 
 ⏱ **Time-sensitive figures** — the `~320K files` / `~1s baseline` numbers above grow with
-archive size over time, not with code changes (see also `backlog.txt`'s "Monitor
+archive size over time, not with code changes (see also [backlog.txt](../../backlog.txt)'s "Monitor
 [PRE-SCAN-TIMING]..." item, which tracks exactly this). Re-verify against a fresh
 `[PRE-SCAN-TIMING]` log line rather than trusting these as current.
 
 ## Background
 
 As part of a broader update-cycle performance investigation (2026-07-18, see
-changelog.txt entries for that date for the full story: gc.collect() fix,
+[changelog.txt](../../changelog.txt) entries for that date for the full story: gc.collect() fix,
 clan-categorization-loop yield fix, PHASE-2 strptime fix), the PRE-SCAN step in
 `main()` (ClashControl.py) was instrumented with `[PRE-SCAN-TIMING]`:
 
@@ -112,6 +112,6 @@ measurements above), that could push `archive_scan` from ~1s to ~4s+.
 above, plus the periodic reconciliation safety net.
 
 ## References
-- changelog.txt, 2026-07-18 entries (gc.collect fix, categorize-loop yield fix,
+- [changelog.txt](../../changelog.txt), 2026-07-18 entries (gc.collect fix, categorize-loop yield fix,
   PRE-SCAN/PHASE-1.5/PHASE-2 timing instrumentation, PHASE-2 strptime fix)
-- backlog.txt: "Monitor archive_scan cost through CWL season" item
+- [backlog.txt](../../backlog.txt): "Monitor archive_scan cost through CWL season" item

@@ -703,7 +703,7 @@ def make_player(tag="#P1", name="Player1", th=15, verified=False, clan_tag=None)
 
 ## Related Documentation
 
-- Architecture + patterns: ../CODE_STRUCTURE.md
-- DB schema + migration rules: ../DATABASE_ARCHITECTURE.md  
-- Rate limiting + parallel pipeline: ../RATE_LIMITING_IMPLEMENTATION.md
-- Copilot pitfalls: ../COPILOT_PITFALLS_COOKBOOK.md
+- Architecture + patterns: [CODE_STRUCTURE.md](CODE_STRUCTURE.md)
+- DB schema + migration rules: [DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md)  
+- Rate limiting + parallel pipeline: [RATE_LIMITING_IMPLEMENTATION.md](RATE_LIMITING_IMPLEMENTATION.md)
+- Copilot pitfalls: [COPILOT_PITFALLS_COOKBOOK.md](COPILOT_PITFALLS_COOKBOOK.md)

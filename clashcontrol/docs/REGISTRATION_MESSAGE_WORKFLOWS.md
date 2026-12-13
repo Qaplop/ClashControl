@@ -956,7 +956,7 @@ Before this, one deleted registration channel produced ~280 warnings a day (2026
 ## Architecture Notes
 
 ### Modal Class Pattern (CRITICAL)
-See Cardinal Rule 10 (`.github/copilot-instructions.md`) and `../clashcontrol/docs/CODE_STRUCTURE.md`
+See Cardinal Rule 10 ([AGENTS.md](../../AGENTS.md)) and [CODE_STRUCTURE.md](CODE_STRUCTURE.md)
 § Discord.py Patterns for the full pattern + code example. Every registration modal
 (`VerifyAccountModal`, `ApiTokenOwnershipModal`, `ApiTokenEntryModal`, `PlayerSubstringModal`)
 wraps its TextInputs in `discord.ui.Label` and translates title, label and placeholder per
@@ -1115,7 +1115,7 @@ the others' still-live buttons too. `CwlReminderResponseButton` (own custom_id n
 recording the response, and re-renders the message from that fresh query — either a trimmed
 button view if others remain, or a plain "all done" confirmation with `view=None` once none do.
 This matches the codebase's established "live wins over a stored snapshot" convention (Pitfall 24,
-`COPILOT_PITFALLS_COOKBOOK.md`) rather than surgically editing the existing message's component
+[COPILOT_PITFALLS_COOKBOOK.md](COPILOT_PITFALLS_COOKBOOK.md)) rather than surgically editing the existing message's component
 tree. Both button classes share their ownership/propagation logic via `_apply_cwl_signup_response()`
 (extracted from `CwlSignupResponseButton.callback()`), so the two can never disagree about who
 owns an account or what a click does to `cwl_signups`/cross-guild propagation.

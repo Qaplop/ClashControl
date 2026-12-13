@@ -1,5 +1,5 @@
 """Tests for cross-guild shared CWL clan ownership resolution and the sharing orchestrator
-(CWL_ROSTER_PLANNING_PLAN.md, 2026-08-15): resolve_cwl_clan_owner() and
+(CWL_ROSTER_PLANNING.md, 2026-08-15): resolve_cwl_clan_owner() and
 ensure_cwl_clan_sharing() in clashcontrol/QBdiscocmdshelper_cwl.py.
 """
 from __future__ import annotations

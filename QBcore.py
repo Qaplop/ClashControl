@@ -84,10 +84,10 @@ from clashcontrol.i18n import t  # type: ignore[attr-defined]
 BOT_VERSION: str = "1.3.50"
 
 # Incremented by exactly one on every code change — see the "Build number" section of
-# .github/copilot-instructions.md.  BOT_VERSION answers "which release is this?";
+# AGENTS.md.  BOT_VERSION answers "which release is this?";
 # BOT_BUILD answers "which edit of it is actually running?", which is the question that
 # matters when reading the server-machine's log after a file-copy deploy.
-BOT_BUILD: int = 221
+BOT_BUILD: int = 222
 
 # Coarse label of what the periodic update cycle is doing right now, written at phase
 # boundaries in ClashControl.py and read by the stall sampler (clashcontrol/loop_diagnostics.py,

@@ -130,7 +130,7 @@ flag/season, attacks used and opponent stars. Everything they do not hold is sto
 
 `result` is '' for the same wars — the existing "no result known" convention for TEXT.
 
-Rules for readers (see also .github/copilot-instructions.md, pitfall 45, and
+Rules for readers (see also AGENTS.md, pitfall 45, and
 clashcontrol/docs/DATABASE_ARCHITECTURE.md § war_summary: reconstructed legacy rows):
   - A value < 0 in these columns means "not available", never a real number. Real values are
     always >= 0, so `value >= 0` is the "is known" test.

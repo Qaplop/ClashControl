@@ -3,7 +3,7 @@ Command-logic helpers and shared embed-builder functions for the CWL roster plan
 
 Split out of QBdiscocmdshelper.py the same way QBdiscocmdshelper_admin_command.py was — keeps
 an already-large file from growing further with an unrelated concern. See
-CWL_ROSTER_PLANNING_PLAN.md for the full feature design.
+CWL_ROSTER_PLANNING.md for the full feature design.
 
 The two embed builders here (format_clan_management_cwl_settings /
 format_clan_management_cwl_management) are the "shared content layer": they're called both
@@ -646,7 +646,7 @@ async def format_clan_management_cwl_management(
         inline=False,
     )
 
-    # "Still Missing" (Phase 6, CWL_ROSTER_PLANNING_PLAN.md) — live-queried, never stored, and only
+    # "Still Missing" (Phase 6, CWL_ROSTER_PLANNING.md) — live-queried, never stored, and only
     # once the season has actually been announced, since before that nobody has been told where to
     # go and "hasn't moved yet" is meaningless. Because this function is the shared content layer,
     # the section renders identically in /clan management and in the CWL Management Hub, with one
@@ -1108,7 +1108,7 @@ async def resolve_cwl_clan_owner(
     a later resolution succeeds.
 
     Deliberately resolved once and frozen by the caller (not re-run on every periodic role
-    poll) — see CWL_ROSTER_PLANNING_PLAN.md for why continuous re-resolution would be more
+    poll) — see CWL_ROSTER_PLANNING.md for why continuous re-resolution would be more
     confusing than helpful mid-season.
     """
     import QBcore
@@ -2193,7 +2193,7 @@ async def _detach_or_prune_one_shared_clan(
 async def prune_or_detach_shared_clans_before_deletion(guild_id: int, event_id: int, season: str) -> None:
     """Delete-season guard (2026-08-15, data-loss fix confirmed with the project owner) — MUST
     run before delete_cwl_event_sync() for this event. cwl_shared_clans.owner_event_id
-    deliberately has no ON DELETE CASCADE (see CWL_ROSTER_PLANNING_PLAN.md): without this
+    deliberately has no ON DELETE CASCADE (see CWL_ROSTER_PLANNING.md): without this
     pre-step, a guild deleting its own season would either dangle a shared clan's owner_event_id
     (if it was the owner and just left the cascade to do nothing) or, if the FK ever were
     CASCADE, silently wipe the shared roster out from under the OTHER guild with no warning.
@@ -3051,7 +3051,7 @@ async def start_cwl_enrollment(guild_id: int, season: str) -> Dict[str, Any]:
 
 
 async def _start_cwl_enrollment_locked(guild_id: int, season: str) -> Dict[str, Any]:
-    """The single "Start Enrollment" admin action (CWL_ROSTER_PLANNING_PLAN.md Phase 2): seeds
+    """The single "Start Enrollment" admin action (CWL_ROSTER_PLANNING.md Phase 2): seeds
     cwl_signups from the participating clans' *current* membership, sends the confirm/opt-out DM
     blast to every resolved account, and transitions the event draft -> signup_open. Re-fetches
     the event fresh by guild_id+season rather than trusting a caller-held event dict/id, matching
@@ -3080,7 +3080,7 @@ async def _start_cwl_enrollment_locked(guild_id: int, season: str) -> Dict[str, 
     ok), seeded (signup rows created), contacted (DMs actually sent), skipped_optout,
     skipped_unlinked, skipped_dm_guard.
 
-    DM safety toggle (operational directive, CWL_ROSTER_PLANNING_PLAN.md, 2026-08-10, extended
+    DM safety toggle (operational directive, CWL_ROSTER_PLANNING.md, 2026-08-10, extended
     2026-08-14, extended again 2026-08-15): while CONFIG.cwl_dm_restrict_to_admin is True, only
     two kinds of recipient are actually DMed — every other resolved recipient is counted in
     skipped_dm_guard instead of contacted:
@@ -4060,7 +4060,7 @@ def has_cwl_pending_signups_to_remind(guild_id: int, season: str) -> bool:
 
 
 # ----------------------------------------------------------------------------------
-# "Start CWL" (Phase 5) + switch verification (Phase 6) — CWL_ROSTER_PLANNING_PLAN.md.
+# "Start CWL" (Phase 5) + switch verification (Phase 6) — CWL_ROSTER_PLANNING.md.
 #
 # Phase 5 announces the finished roster to the players on it; Phase 6 then watches who
 # actually moved. Both hang off ONE fact — "is this player already sitting in the clan

@@ -117,7 +117,7 @@ def emoji_cdn_url(emoji: str) -> Optional[str]:
     """Discord's own CDN URL for a `<:name:id>`/`<a:name:id>` custom emoji string (one of the
     BotEmojis constants above) — for contexts that can't render Discord's native emoji markup
     at all, e.g. plain HTML in the CWL "Manage Enrollment" web Activity board
-    (CWL_ROSTER_PLANNING_PLAN.md). Returns None if `emoji` isn't a recognizable custom-emoji
+    (CWL_ROSTER_PLANNING.md). Returns None if `emoji` isn't a recognizable custom-emoji
     string (a plain unicode emoji, for instance). Works identically for guild and application
     emojis — the CDN serves both by id."""
     match = _CUSTOM_EMOJI_RE.match(emoji)

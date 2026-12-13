@@ -1,4 +1,4 @@
-"""Tests for Phase 0a of the DM interaction foundation (CWL_ROSTER_PLANNING_PLAN.md).
+"""Tests for Phase 0a of the DM interaction foundation (CWL_ROSTER_PLANNING.md).
 
 Covers:
 - resolve_guild_context(): guild pass-through, DM zero/one/many-match resolution.

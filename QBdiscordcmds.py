@@ -136,7 +136,7 @@ async def _safe_defer(
     cwl_only="Restrict subscription to CWL stats only",
     current_year="Use current year instead of current month for scheduled leaderboard posts"
 )
-# NOT converted in Phase 0b (CWL_ROSTER_PLANNING_PLAN.md): subscribes *this channel* to periodic
+# NOT converted in Phase 0b (CWL_ROSTER_PLANNING.md): subscribes *this channel* to periodic
 # leaderboard posts — a persistent guild-channel concept with no coherent DM analog (unlike
 # highlightme, below). Revisit only with an explicit redesign (e.g. an explicit channel parameter).
 @app_commands.guild_only()
@@ -278,7 +278,7 @@ async def subscribe_mode_autocomplete(interaction: discord.Interaction, current:
     mode="Leaderboard mode to unsubscribe from (optional - if omitted, unsubscribes from all modes)",
     current_year="Unsubscribe the year-to-date variant (True) or the monthly variant (False). Leave empty to affect both."
 )
-# NOT converted in Phase 0b (CWL_ROSTER_PLANNING_PLAN.md): mirror of subscribe, above — same
+# NOT converted in Phase 0b (CWL_ROSTER_PLANNING.md): mirror of subscribe, above — same
 # this-channel-subscription concept with no coherent DM analog.
 @app_commands.guild_only()
 async def unsubscribe(
@@ -516,7 +516,7 @@ async def unsubscribe_mode_autocomplete(interaction: discord.Interaction, curren
     app_commands.Choice(name="Members: current members only, all clans they played for", value="members"),
     app_commands.Choice(name="Own: only wars of this clan / family, past members included", value="own"),
 ])
-# DM-invokable (Phase 0b, CWL_ROSTER_PLANNING_PLAN.md) — not actually channel-bound: the
+# DM-invokable (Phase 0b, CWL_ROSTER_PLANNING.md) — not actually channel-bound: the
 # clan-omitted path reads "this channel's" subscriptions, which in a DM is simply empty (nobody
 # subscribes a DM channel — /subscribe stays guild_only()) and already degrades to the existing
 # "nothing to do" error, not a crash. The output step below branches on interaction.guild is None
@@ -897,7 +897,7 @@ async def leaderboard_mode_autocomplete(interaction: discord.Interaction, curren
     return await get_mode_autocomplete_choices(current, include_cwl_variants=False)
 
 @app_commands.command(name="highlightme", description=dev_mode+"Re-post this channel's leaderboards with your own player(s) highlighted (one-time).")
-# NOT converted in Phase 0b (CWL_ROSTER_PLANNING_PLAN.md): re-posts *this channel's* subscribed
+# NOT converted in Phase 0b (CWL_ROSTER_PLANNING.md): re-posts *this channel's* subscribed
 # leaderboards — a guild-channel-subscription concept with no DM analog. The guard at the top of
 # this function (not isinstance(interaction.channel, (TextChannel, Thread)) -> silent return) is
 # effectively this command's own guild-only check.
@@ -1128,7 +1128,7 @@ def _get_help_server_only_commands(is_dm: bool) -> Set[str]:
 @app_commands.describe(
     command="Optional: Select a specific command to get detailed help"
 )
-# DM-invokable (Phase 0b, CWL_ROSTER_PLANNING_PLAN.md) — display-only guild_id, no functional guild dependency.
+# DM-invokable (Phase 0b, CWL_ROSTER_PLANNING.md) — display-only guild_id, no functional guild dependency.
 # In a DM it lists every command and marks the server-only ones (tracker #0118) — see
 # _get_help_server_only_commands() above.
 @app_commands.checks.cooldown(1, 5.0, key=lambda i: (i.guild_id, i.channel_id))
@@ -1331,7 +1331,7 @@ async def do_maintenance_shutdown() -> None:
     app_commands.Choice(name="Maintenance Start - Suspend updates and close DB for safe data access (bot admin)", value="MAINTENANCE_START"),
     app_commands.Choice(name="Maintenance End - Restart bot and resume normal operation (bot admin)", value="MAINTENANCE_END"),
 ])
-# DM-invokable (Phase 0b follow-up, CWL_ROSTER_PLANNING_PLAN.md) — per-sub-action review found 17 of
+# DM-invokable (Phase 0b follow-up, CWL_ROSTER_PLANNING.md) — per-sub-action review found 17 of
 # 20 sub-actions have no functional interaction.guild dependency at all (bot-wide/global effect via
 # check_bot_admin_only, or global CACHE data). Three sub-actions have a genuine, narrow guild scope
 # and are individually gated inside their own branch rather than blocking the whole command — see
@@ -2837,7 +2837,7 @@ async def admin(
 clan_group = app_commands.Group(name="clan", description=dev_mode+"Clan management commands")
 
 @clan_group.command(name="management", description=dev_mode+"Display clan members with linking status and tools to link player accounts.")
-# NOT converted in Phase 0b (CWL_ROSTER_PLANNING_PLAN.md): needs a real discord.Guild object for
+# NOT converted in Phase 0b (CWL_ROSTER_PLANNING.md): needs a real discord.Guild object for
 # member lookups (format_clan_management_message) and posts a non-ephemeral, persistent
 # interactive view via interaction.channel.send(), guarded on isinstance(interaction.channel,
 # (TextChannel, Thread)) — a DM channel fails that guard. Re-assessed 2026-09-24 after the DM
@@ -3018,7 +3018,7 @@ analyse_group = app_commands.Group(name="analyse", description=dev_mode+"Perform
     description=dev_mode+"Analyse all clans in a CWL group: top attackers and best defenders.",
 )
 @app_commands.describe(clan="Clan tag or name to look up the CWL league group for")
-# DM-invokable (Phase 0b, CWL_ROSTER_PLANNING_PLAN.md) — display-only guild_id, no functional guild dependency.
+# DM-invokable (Phase 0b, CWL_ROSTER_PLANNING.md) — display-only guild_id, no functional guild dependency.
 @app_commands.checks.cooldown(1, 30.0, key=lambda i: (i.guild_id, i.user.id))
 async def analyse_leaguegroup(interaction: discord.Interaction, clan: str) -> None:
     """
@@ -3296,7 +3296,7 @@ async def _cwlopponent_select_callback(
     description=dev_mode + "Analyse a CWL opponent clan: player stats (skill/reliability/activity) for their roster.",
 )
 @app_commands.describe(clan="Clan tag or name to look up the CWL league group for")
-# DM-invokable (Phase 0b, CWL_ROSTER_PLANNING_PLAN.md) — display-only guild_id, no functional guild dependency.
+# DM-invokable (Phase 0b, CWL_ROSTER_PLANNING.md) — display-only guild_id, no functional guild dependency.
 @app_commands.checks.cooldown(1, 30.0, key=lambda i: (i.guild_id, i.user.id))
 async def analyse_cwlopponent(interaction: discord.Interaction, clan: str) -> None:
     """
@@ -3559,7 +3559,7 @@ async def cwl_preferences(interaction: discord.Interaction) -> None:
     (plans/cwl-personal-hub.md Phase 5a-bis) — reachable even when a guild has the anchored hub
     message (CwlPlayerHubView) disabled or never configured, since that's the entire reason this
     command exists. A new `/cwl` group rather than a flat command: leaves room for the other
-    member-facing CWL commands CWL_ROSTER_PLANNING_PLAN.md originally sketched (e.g. a future
+    member-facing CWL commands CWL_ROSTER_PLANNING.md originally sketched (e.g. a future
     `/cwl signup`) without a second rename later.
 
     Deliberately NOT gated on cwl_player_hub_message_enabled, and NOT permission-gated at all —
@@ -3743,7 +3743,7 @@ async def registration(interaction: discord.Interaction) -> None:
 @app_commands.describe(
     server_wide="If True, show all subscriptions for the entire discord server (default: False - current channel only). Always treated as True in a DM."
 )
-# DM-invokable (Phase 0b, CWL_ROSTER_PLANNING_PLAN.md) — read-only. server_wide=True resolves the
+# DM-invokable (Phase 0b, CWL_ROSTER_PLANNING.md) — read-only. server_wide=True resolves the
 # guild via resolve_guild_context() when invoked from a DM (see below); the default per-channel view
 # needs no guild resolution at all, since interaction.channel is meaningful (if subscription-less) in
 # a DM too.
@@ -3897,7 +3897,7 @@ async def subscriptions(interaction: discord.Interaction, server_wide: bool = Fa
     force_refresh="If True, refresh the cached database statistics before showing status "
                   "(default: False - use cached values, up to 25h stale; see /status output for freshness)"
 )
-# DM-invokable (Phase 0b, CWL_ROSTER_PLANNING_PLAN.md) — purely bot-wide stats, no interaction.guild usage.
+# DM-invokable (Phase 0b, CWL_ROSTER_PLANNING.md) — purely bot-wide stats, no interaction.guild usage.
 @app_commands.checks.cooldown(1, 5.0, key=lambda i: (i.guild_id, i.channel_id))
 async def status(interaction: discord.Interaction, force_refresh: bool = False):
     """
@@ -4160,7 +4160,7 @@ async def dm_me(interaction: discord.Interaction) -> None:
 
 
 @app_commands.command(name="ping", description=dev_mode+"Show bot latency and responsiveness.")
-# DM-invokable (Phase 0b, CWL_ROSTER_PLANNING_PLAN.md) — display-only guild_id, no functional guild dependency.
+# DM-invokable (Phase 0b, CWL_ROSTER_PLANNING.md) — display-only guild_id, no functional guild dependency.
 @app_commands.checks.cooldown(1, 5.0, key=lambda i: (i.guild_id, i.channel_id))
 async def ping(interaction: discord.Interaction):
     """
@@ -4203,7 +4203,7 @@ async def ping(interaction: discord.Interaction):
     app_commands.Choice(name="Testers - List all DM-testing recipients (bot admin)", value="TESTERS"),
     app_commands.Choice(name="Managed CWLs - List all guilds with a managed CWL for a season (bot admin)", value="MANAGED_CWLS"),
 ])
-# DM-invokable (Phase 0b, CWL_ROSTER_PLANNING_PLAN.md) — operates on global CACHE data, no admin gate, display-only guild_id.
+# DM-invokable (Phase 0b, CWL_ROSTER_PLANNING.md) — operates on global CACHE data, no admin gate, display-only guild_id.
 @app_commands.checks.cooldown(1, 5.0, key=lambda i: (i.guild_id, i.channel_id))
 async def list(
     interaction: discord.Interaction,
@@ -5368,7 +5368,7 @@ async def _whois_logic(interaction: discord.Interaction, user: Union[discord.Use
         await interaction.followup.send(embed=extra_embed, ephemeral=True)
 
 
-# DM-invokable (Phase 0b follow-up, CWL_ROSTER_PLANNING_PLAN.md) — correction against the original
+# DM-invokable (Phase 0b follow-up, CWL_ROSTER_PLANNING.md) — correction against the original
 # draft: interaction.guild.get_member(user.id) in _whois_logic() turned out to be purely cosmetic
 # (guild nickname/avatar override), already with a working display_name/avatar_url fallback for
 # member is None — the guard that actually blocked DM use was a separate, unnecessary
@@ -5384,7 +5384,7 @@ async def whois(interaction: discord.Interaction, user: discord.User):
     _log_cmd_done(interaction, "whois")
 
 
-# DM-invokable (Phase 0b follow-up, CWL_ROSTER_PLANNING_PLAN.md) — same correction as whois, above.
+# DM-invokable (Phase 0b follow-up, CWL_ROSTER_PLANNING.md) — same correction as whois, above.
 @app_commands.context_menu(name="whois")
 async def whois_message(interaction: discord.Interaction, message: discord.Message):
     """Message context menu: right-click a message → Apps → whois (runs whois on the message author)."""
@@ -5958,7 +5958,7 @@ async def _search_player_name_matches(
     player="Player tag (e.g. #ABC123) or name substring to search",
     clan="Tracked clan tag or name: stored data, war counts and its leaderboards",
 )
-# DM-invokable (Phase 0b follow-up, CWL_ROSTER_PLANNING_PLAN.md) — correction against the original
+# DM-invokable (Phase 0b follow-up, CWL_ROSTER_PLANNING.md) — correction against the original
 # draft: _whois_logic()'s guild dependency was cosmetic-only (see whois/whois_message, above), and
 # `user` is now typed discord.User instead of discord.Member — Member-typed options can only
 # resolve against a guild's member list, which doesn't exist in a DM; User-typed options resolve

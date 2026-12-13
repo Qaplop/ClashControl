@@ -208,7 +208,7 @@ async function setup(): Promise<void> {
     root.textContent = 'Loading…'
 
     // Which screen to render is decided by the bot, not by fetched event status — see
-    // CWL_ROSTER_PLANNING_PLAN.md's "Manage Enrollment" architectural decision for why (the two
+    // CWL_ROSTER_PLANNING.md's "Manage Enrollment" architectural decision for why (the two
     // screens must stay independently reachable at any event status, not gated by it).
     // instance_id (tracker #0136): this launch claims the screen the bot recorded, so a later
     // launch from Discord's own Launch button can't reopen it; a pop-out of this instance still can.

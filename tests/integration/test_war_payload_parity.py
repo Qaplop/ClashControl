@@ -20,8 +20,8 @@ here, and deliberately so:
   * `process_clan_war_data()` reads coc.py's `m.best_opponent_attack`, which resolves
     `_best_opponent_attacker` — and that is populated straight from **the CoC API's own**
     `bestOpponentAttack.attackerTag` field.
-  * the payload's `bestOpponentAttack` is computed by our `find_best_opponent_attack()`, which
-    scans every opponent attack *specifically because the API field misses late CWL attacks*.
+  * the payload's `bestOpponentAttack` is computed by our `defensive_stats()` from
+    every opponent attack *specifically because the API field misses late CWL attacks*.
 
 They are deliberately different, and the plan's §2 table treats them as a pure key mapping.
 Worse, the temp files do not retain the API's original value, so no corpus replay can compare

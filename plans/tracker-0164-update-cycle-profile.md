@@ -1,8 +1,9 @@
 # Tracker #0164: where does the update cycle's time go?
 
-**Status:** in progress: baseline measured from existing log lines; profiling run and per-phase
-timers proposed (not yet agreed). No speed-up is implemented before the owner agrees to the
-ranked list (tracker scope negotiation).
+**Status:** in progress. Baseline measured (§1). Build 228 (owner-approved 2026-12-13): the
+`[CYCLE-PHASES]` per-phase timing line (§3 step 2) and the `simple_member()` index fix (§2).
+Next: a PROD profiling run, then the ranked proposal table. No other speed-up is implemented
+before the owner agrees to it (tracker scope negotiation).
 
 Priority context: (1) Discord command responsiveness, (2) update-cycle speed (this item),
 (3) everything else.
@@ -69,3 +70,16 @@ cycle. Real but small: most of Phase 1's 31 s is elsewhere.
 
 Tooling: `clashcontrol/scripts/log_time_gaps.py --in-cycle --group --group-by to` (Build 227)
 ranks the silent stretches by total time.
+
+## 4. Build 228 (as implemented)
+
+- `QBcore.set_cycle_phase(name, reset=False)` times each phase (wall + process CPU) and
+  publishes the label for the stall sampler; `format_cycle_phases()` builds the
+  `[CYCLE-PHASES]` line, logged after `[CYCLE-SUMMARY]`. New phases for the silent stretches:
+  `cwl-ended-sweep` (suspected source of the constant 4.2 s tail), `role-sync`,
+  `leaderboards`, `reposts`. Doc: PERFORMANCE_TUNING.md § "Per-phase cycle timing".
+- `build_war_payload()`: per-side defender index replaces the two O(n²) scans; output identical
+  (reference comparison test). Offline DEV CPU per 50v50 war 2.50 → 0.86 ms.
+- To check on PROD: one `[CYCLE-PHASES]` line per cycle whose total is close to the
+  `[CYCLE-END]` wall time; Phase 1 CPU per clan (`[PHASE-1-CPU]`) compared at matched load
+  with this baseline (27.6 ms median).

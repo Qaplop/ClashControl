@@ -335,19 +335,16 @@ magnitude above normal means round-trip amplification: something is `await`ing p
 a data-sized collection. That single number found the storm below; see
 [COPILOT_PITFALLS_COOKBOOK.md](COPILOT_PITFALLS_COOKBOOK.md) Pitfall 56 for the full pattern and the fix.
 
-### Known, not yet fixed: `simple_member()` is O(n²) with an expensive constant
+### Fixed (Build 228, tracker #0164): `simple_member()` was O(n²)
 
-`cache_manager.py`'s `simple_member()` is **27.97s cumulative of a warm Phase-1's 83.5s
-(33%)**. For each war member, both `find_best_opponent_attack()` and
-`calculate_defensive_stars()` rescan *every* opponent's *every* attack — two full O(n²)
-passes. Worse, `getattr(opp_member, "attacks", [])` hits a coc.py **property that rebuilds
-its list on every access**: **2,795,399 calls** in one cycle, and most of the 9.77M `getattr`
-calls (5.78s self time).
-
-The fix is one pass building a `defender_tag → (total_stars, best_attack)` index before the
-member loop, collapsing both scans to O(n) and evaluating `.attacks` once per opponent
-instead of 2n times. Deliberately left as a separate change so its effect stays separable
-from the storm fix.
+`build_war_payload()` used to rescan every opponent attack twice per member (best attack, and
+stars conceded). It now builds one `defender_tag → [(stars, attack), …]` index per side
+(`index_attacks_by_defender()`), and each member reads only its own list (`defensive_stats()`),
+in the same scan order, so the payload is identical (pinned by
+`tests/unit/test_war_payload_defensive_index.py`). Offline, unprofiled CPU per war on DEV:
+50v50 2.50 → 0.86 ms, 30v30 1.15 → 0.47 ms, 15v15 0.34 → 0.25 ms. The 2026-09 profile's
+"`.attacks` rebuilds its list on every access" no longer applies: coc.py 4.0 caches the list
+once it is non-empty, and `prime_war_lazy_properties()` primes it.
 
 ## Discord unresponsiveness during cycles is gen-2 GC. All of it.
 
@@ -1008,3 +1005,16 @@ object count (see `[HEAP-CENSUS]` / the `[MEM-GAUGES]` row counts), not code.
 
 Design constraints worth keeping: the sampler reads `sys._current_frames()` from another thread (read-only,
 cheap), never logs locals or argument values (user data), never raises, and costs one `Event.wait(0.25)` wakeup.
+
+## Per-phase cycle timing: `[CYCLE-PHASES]` (tracker #0164)
+
+Every cycle logs one line after `[CYCLE-SUMMARY]`:
+`[CYCLE-PHASES] wall/cpu s: cycle-start=5.5/5.4 phase1-fetch=35.2/31.0 … | total=…`. The
+phases are the `QBcore.set_cycle_phase()` calls in `ClashControl.py` (the same labels the
+`[LOOP-STALL]` sampler reports), in the order first entered; a phase entered twice is summed.
+CPU is `time.process_time()`, i.e. all threads, like `[PHASE-1-CPU]`. `cycle-start` includes
+the clan categorization; `cycle-tail` ends before `cwl-ended-sweep`; `role-sync` includes the
+CWL DM re-route; `leaderboards` and `reposts` are only present when Discord is available.
+Always set a cycle phase through `set_cycle_phase()`, never by assigning
+`QBcore.current_cycle_phase` (that skips the timer). Nightly maintenance is the exception: it
+can run outside a cycle and saves/restores the label directly.

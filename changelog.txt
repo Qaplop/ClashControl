@@ -7,6 +7,18 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-13 (11)  Build 228.
+- Tracker #0164: new per-cycle [CYCLE-PHASES] line (wall/CPU per cycle phase, after
+  [CYCLE-SUMMARY]) via QBcore.set_cycle_phase(), which replaces the direct phase assignments;
+  new phases cwl-ended-sweep, role-sync, leaderboards, reposts for stretches the log never
+  timed.
+- build_war_payload(): defensive stats from one defender index per side instead of two O(n²)
+  scans per member; payload unchanged (reference test). Offline DEV CPU per 50v50 war
+  2.50 -> 0.86 ms.
+- Files: QBcore.py, ClashControl.py, clashcontrol/cache_manager.py,
+  docs/PERFORMANCE_TUNING.md, plans/tracker-0164-update-cycle-profile.md, new tests
+  test_cycle_phase_timer.py, test_war_payload_defensive_index.py. Full suite: 4200 passed.
+
 2026-12-13 (10)  Build 227.
 - log_time_gaps.py made usable again (backlog item): its top gaps were all the planned inter-cycle
   sleep. Gaps from the "Sleeping for" line and into [CYCLE-START] are now skipped (--include-sleep

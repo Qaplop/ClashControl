@@ -46,7 +46,8 @@ from discord import app_commands
 import asyncio
 from collections import deque
 from datetime import datetime
-from typing import Optional, Any
+from typing import Optional, Any, Dict, List, Tuple
+import time
 import coc  # type: ignore[import-untyped]
 
 # ── Patch coc.py BattleModifier enum for soccer/bonus CWL seasons ──────────────
@@ -87,13 +88,57 @@ BOT_VERSION: str = "1.3.51"
 # AGENTS.md.  BOT_VERSION answers "which release is this?";
 # BOT_BUILD answers "which edit of it is actually running?", which is the question that
 # matters when reading the server-machine's log after a file-copy deploy.
-BOT_BUILD: int = 227
+BOT_BUILD: int = 228
 
 # Coarse label of what the periodic update cycle is doing right now, written at phase
 # boundaries in ClashControl.py and read by the stall sampler (clashcontrol/loop_diagnostics.py,
 # tracker #0163) so a [LOOP-STALL] stack can be tied to a cycle phase.  Plain str assignment is
-# atomic; diagnostics only, never used for control flow.
+# atomic; diagnostics only, never used for control flow.  Set it through set_cycle_phase(), which
+# also times each phase for the per-cycle [CYCLE-PHASES] line (tracker #0164).
 current_cycle_phase: str = "idle"
+# Running phase's name and its (monotonic, process_time) start; per-phase [wall, cpu] totals of
+# the current cycle, in first-entered order.
+_phase_running: Optional[Tuple[str, float, float]] = None
+_phase_totals: Dict[str, List[float]] = {}
+
+
+def set_cycle_phase(name: str, reset: bool = False) -> None:
+    """Enter cycle phase ``name``: closes the running phase's timer and starts a new one.
+
+    CPU is ``time.process_time()``, so it counts every thread of the process (to_thread work
+    included), like the existing [PHASE-1-CPU] and [CYCLE-END] [CPU] lines.
+
+    Args:
+        name: The phase label; also published as ``current_cycle_phase`` for the stall sampler.
+        reset: Start a new cycle: drop the previous totals and don't book the time since the
+            last phase change (the sleep between cycles) anywhere.
+    """
+    global current_cycle_phase, _phase_running
+    now_wall, now_cpu = time.monotonic(), time.process_time()
+    if reset:
+        _phase_totals.clear()
+    elif _phase_running is not None:
+        prev, wall0, cpu0 = _phase_running
+        acc = _phase_totals.setdefault(prev, [0.0, 0.0])
+        acc[0] += now_wall - wall0
+        acc[1] += now_cpu - cpu0
+    _phase_running = (name, now_wall, now_cpu)
+    current_cycle_phase = name
+
+
+def format_cycle_phases() -> str:
+    """Return the [CYCLE-PHASES] log line for the phases closed since the last reset.
+
+    Returns:
+        ``"[CYCLE-PHASES] wall/cpu s: a=1.2/1.0 b=..."`` in first-entered order, or an empty
+        string if no phase was closed yet.
+    """
+    if not _phase_totals:
+        return ""
+    parts = " ".join(f"{n}={w:.1f}/{c:.1f}" for n, (w, c) in _phase_totals.items())
+    total_w = sum(w for w, _ in _phase_totals.values())
+    total_c = sum(c for _, c in _phase_totals.values())
+    return f"[CYCLE-PHASES] wall/cpu s: {parts} | total={total_w:.1f}/{total_c:.1f}"
 
 
 def source_fingerprint() -> str:

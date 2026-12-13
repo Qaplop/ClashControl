@@ -1649,7 +1649,7 @@ async def main() -> None:
                 CACHE.record_cycle_stat(f"api_fail:{_bucket}")
                 return (clan_tag, is_active, None)
 
-    QBcore.current_cycle_phase = "phase1-fetch"
+    QBcore.set_cycle_phase("phase1-fetch")
     logging.info(f"[PHASE-1] Starting parallel API fetches for {len(clans_to_update)} clans (max {_FETCH_CONCURRENCY} concurrent)...")
     # CPU accounting for this phase.  time.process_time() sums CPU across every thread of
     # this process, so cpu/wall is "cores busy on average":
@@ -1717,7 +1717,7 @@ async def main() -> None:
             CACHE.record_cycle_stat("api_fetched")
         # None result: either api_no_war (recorded in fetch_single_clan) or api_fail:* (recorded in except block)
 
-    QBcore.current_cycle_phase = "prescan"
+    QBcore.set_cycle_phase("prescan")
     # ============================================================================
     # PRE-SCAN: Shared temp/archive directory scans for Phase 2 + Phase 3
     # ============================================================================
@@ -1773,7 +1773,7 @@ async def main() -> None:
         _temp_scan_elapsed + _archive_scan_elapsed,
     )
 
-    QBcore.current_cycle_phase = "phase1.5-cwl-recovery"
+    QBcore.set_cycle_phase("phase1.5-cwl-recovery")
     # ============================================================================
     # PHASE 1.5: CWL WAR TAG RECOVERY BATCH (API fetch + temp file write only)
     # ============================================================================
@@ -1791,7 +1791,7 @@ async def main() -> None:
             logging.error(f"[PHASE-1.5] CWL recovery batch error: {e}")
         logging.info(f"[PHASE-1.5-TIMING] Completed in {time.monotonic() - _phase15_t0:.3f}s")
 
-    QBcore.current_cycle_phase = "phase1.6-passive-refresh"
+    QBcore.set_cycle_phase("phase1.6-passive-refresh")
     # ============================================================================
     # PHASE 1.6: PASSIVE CLAN REFRESH (lightweight get_clan() ping)
     # ============================================================================
@@ -1816,7 +1816,7 @@ async def main() -> None:
         logging.error(f"[PHASE-1.6] Passive clan refresh error: {e}")
     logging.info(f"[PHASE-1.6-TIMING] Completed in {time.monotonic() - _phase16_t0:.3f}s")
 
-    QBcore.current_cycle_phase = "phase2-orphan-cwl"
+    QBcore.set_cycle_phase("phase2-orphan-cwl")
     # ============================================================================
     # PHASE 2: PROCESS ORPHANED CWL WARS (async, before file processing)
     # ============================================================================
@@ -1874,7 +1874,7 @@ async def main() -> None:
     # ============================================================================
     # PHASE 3: SEQUENTIAL FILE PROCESSING (sync, after all API operations)
     # ============================================================================
-    QBcore.current_cycle_phase = "phase3-file-processing"
+    QBcore.set_cycle_phase("phase3-file-processing")
     logging.info(f"[PHASE-3] Starting file processing for {len(fetch_results)} clans...")
     
     success_count = 0
@@ -2197,7 +2197,7 @@ async def main() -> None:
     QBcore.bot._last_phase3b_time = _time_mod.time()  # type: ignore[attr-defined]
     if _passive_shard_tags:
         from QBhelperfunctions import manage_war_files as _mwf_p3b  # type: ignore[attr-defined]
-        QBcore.current_cycle_phase = "phase3b-finalize"
+        QBcore.set_cycle_phase("phase3b-finalize")
         logging.info(f"[PHASE-3B] Finalizing temp files for {len(_passive_shard_tags)} passive clan(s) ({_passive_skipped} unchanged, skipped)...")
         _p3b_done = 0
         for _p3b_idx, _p3b_safe_tag in enumerate(_passive_shard_tags):
@@ -2336,7 +2336,7 @@ async def main() -> None:
         )
 
     logging.info(f"[PHASE-3] File processing completed")
-    QBcore.current_cycle_phase = "cycle-tail"
+    QBcore.set_cycle_phase("cycle-tail")
 
     # Refresh temp file count so /status reflects archives made this cycle.
     # All deferred file moves (Phase 3 + Phase 3B intermediate flushes) are
@@ -2416,6 +2416,7 @@ async def main() -> None:
     # cwl_ended=0 re-downloading long-finished CWL wars. Deliberately BEFORE the Discord-health
     # return below — this is pure DB work with no Discord I/O, so it must keep running during an
     # outage. 5 sequential to_thread batches of 500; see the function's docstring.
+    QBcore.set_cycle_phase("cwl-ended-sweep")
     try:
         from QBhelperfunctions import sweep_cwl_ended_flags
         _sweep = await sweep_cwl_ended_flags()
@@ -2433,7 +2434,7 @@ async def main() -> None:
     # outage, and it sits before the notification check and leaderboard posting below so raid
     # reminders and auto-posted raid boards see this cycle's data. Fri 07:00 -> Mon 07:00 UTC
     # only (plus catch-up for unfinalized seasons); zero API calls on a normal Tue-Thu.
-    QBcore.current_cycle_phase = "raid-update"
+    QBcore.set_cycle_phase("raid-update")
     _raid_t0 = time.monotonic()
     try:
         from QBhelperfunctions import update_capital_raids_for_member_clans
@@ -2449,7 +2450,7 @@ async def main() -> None:
     logging.info(f"[RAID-UPDATE-TIMING] Completed in {time.monotonic() - _raid_t0:.3f}s")
 
     # Check for war notifications (send DM reminders to players)
-    QBcore.current_cycle_phase = "war-notifications"
+    QBcore.set_cycle_phase("war-notifications")
     try:
         from clashcontrol.war_notifications import check_wars_for_notifications
         await check_wars_for_notifications()
@@ -2477,6 +2478,7 @@ async def main() -> None:
         )
         return
 
+    QBcore.set_cycle_phase("role-sync")
     # Re-route CWL enrollment DMs whose account changed Discord owner while the DM was still
     # unanswered (2026-08-22, tracker #0019). Placed after the Discord-health guard above because
     # it deletes and sends DMs; a no-op (one cheap query, scoped to signup_open events) on every
@@ -2510,9 +2512,11 @@ async def main() -> None:
     except Exception as e:
         logging.error(f"Error in periodic role sync: {e}")
 
+    QBcore.set_cycle_phase("leaderboards")
     logging.info("Starting Discord leaderboard posts...")
     await post_leaderboards_to_subscribed_channels()
     logging.info("Discord leaderboard posts complete.")
+    QBcore.set_cycle_phase("reposts")
     await repost_playerregistration_messages(only_if_not_bottom=True, bump_cooldown_seconds=PLAYERREGISTRATION_BUMP_COOLDOWN_SECONDS)
     await repost_cwl_management_messages(only_if_not_bottom=True, bump_cooldown_seconds=PLAYERREGISTRATION_BUMP_COOLDOWN_SECONDS)
     await repost_cwl_player_hub_messages(only_if_not_bottom=True, bump_cooldown_seconds=PLAYERREGISTRATION_BUMP_COOLDOWN_SECONDS)
@@ -3086,9 +3090,9 @@ async def periodic_main() -> None:
 
         try:
             _cycle_cpu0 = time.process_time()
-            QBcore.current_cycle_phase = "cycle-start"
+            QBcore.set_cycle_phase("cycle-start", reset=True)
             await main()
-            QBcore.current_cycle_phase = "post-cycle"
+            QBcore.set_cycle_phase("post-cycle")
             _cycle_elapsed = (datetime.now(timezone.utc) - _cycle_start).total_seconds()
             _cycle_cpu = time.process_time() - _cycle_cpu0
             if CACHE.last_cwl_recovery_summary:
@@ -3096,6 +3100,9 @@ async def periodic_main() -> None:
                 CACHE.last_cwl_recovery_summary = ""
             for _summary_line in CACHE.format_cycle_summary():
                 logging.info(_summary_line)
+            _phases_line = QBcore.format_cycle_phases()
+            if _phases_line:
+                logging.info(_phases_line)
             logging.info(f"[CYCLE-END] Update cycle completed in {_cycle_elapsed:.1f}s")
             CACHE.last_cycle_seconds = _cycle_elapsed  # read by the next cycle's [THROTTLE-FORECAST] drain estimate
             # Whole-cycle CPU accounting — see the [PHASE-1-CPU] comment for how to read
@@ -3502,7 +3509,7 @@ async def periodic_main() -> None:
                 #
                 # last_db_maintenance is loaded from bot_metadata on the first cycle, so a restart
                 # inside the 03:00 window doesn't run maintenance twice.
-                QBcore.current_cycle_phase = "sleep"
+                QBcore.set_cycle_phase("sleep")
                 _now_utc = datetime.now(timezone.utc)
                 if CACHE.last_db_maintenance is None and CACHE.db_manager is not None:
                     # First cycle after startup — hydrate from DB so a restart within

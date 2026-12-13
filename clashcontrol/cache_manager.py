@@ -106,7 +106,7 @@ def build_war_payload(coc_war_obj: Any, my_clan: Any, enemy_clan: Any) -> Dict[s
       spelling (``inWar``). Anything reading state back out must map it, or
       ``process_clan_war_data()``'s ``state in ('preparation','in_war')`` gate silently skips
       every in-war clan.
-    * ``payload["bestOpponentAttack"]`` is computed by ``find_best_opponent_attack()`` scanning
+    * ``payload["bestOpponentAttack"]`` is computed by ``defensive_stats()`` from
       all opponent attacks, and is deliberately NOT coc.py's ``m.best_opponent_attack`` (which
       is the API's own field and misses late CWL attacks). They are different values; §2's table
       wrongly equates them.
@@ -148,46 +148,44 @@ def build_war_payload(coc_war_obj: Any, my_clan: Any, enemy_clan: Any) -> Dict[s
         else:
             return str(a)  # type: ignore[arg-type]
 
-    def find_best_opponent_attack(member_tag, opponent_members):  # type: ignore[no-untyped-def]
-        """Find the best (highest stars) opponent attack against a member."""
+    def index_attacks_by_defender(opponent_members):  # type: ignore[no-untyped-def]
+        """Map defender tag -> (stars, attack) of every opponent attack on it, in scan order.
+
+        Built once per side so each member's defensive stats read only its own attacks; scanning
+        every opponent attack per member was O(n²) per war (tracker #0164).
+        """
+        by_defender = {}  # type: ignore[var-annotated]
+        for opp_member in opponent_members:  # type: ignore[attr-defined]
+            for attack in (getattr(opp_member, "attacks", []) or []):  # type: ignore[arg-type]
+                defender_tag = getattr(attack, "defender_tag", None)
+                stars = getattr(attack, "stars", 0)
+                by_defender.setdefault(defender_tag, []).append((stars, attack))  # type: ignore[union-attr]
+        return by_defender  # type: ignore[return-value]
+
+    def defensive_stats(member_tag, by_defender):  # type: ignore[no-untyped-def]
+        """Return (best opponent attack as dict or None, total stars conceded) for a member.
+
+        Best = the first attack with the highest stars, in the opponents' member/attack order.
+        """
         best_attack = None
         best_stars = -1
-
-        for opp_member in opponent_members:  # type: ignore[attr-defined]
-            for attack in (getattr(opp_member, "attacks", []) or []):  # type: ignore[arg-type]
-                # attacker_tag = getattr(attack, "attacker_tag", None)  # Unused variable
-                defender_tag = getattr(attack, "defender_tag", None)
-                stars = getattr(attack, "stars", 0)
-
-                if defender_tag == member_tag:
-                    if stars > best_stars:
-                        best_stars = stars
-                        best_attack = attack
-
-        return simple_attack(best_attack) if best_attack else None  # type: ignore[return-value]
-
-    def calculate_defensive_stars(member_tag, opponent_members):  # type: ignore[no-untyped-def]
-        """Calculate defensive stars for a member by counting ALL opponent attacks."""
         defensive_stars = 0
-        for opp_member in opponent_members:  # type: ignore[attr-defined]
-            for attack in (getattr(opp_member, "attacks", []) or []):  # type: ignore[arg-type]
-                defender_tag = getattr(attack, "defender_tag", None)
-                stars = getattr(attack, "stars", 0)
+        for stars, attack in by_defender.get(member_tag, ()):  # type: ignore[union-attr]
+            defensive_stars += stars
+            if stars > best_stars:
+                best_stars = stars
+                best_attack = attack
+        best = simple_attack(best_attack) if best_attack else None  # type: ignore[arg-type]
+        return best, defensive_stars  # type: ignore[return-value]
 
-                if defender_tag == member_tag:
-                    defensive_stars += stars
-        return defensive_stars
-
-    def simple_member(m, opponent_members):  # type: ignore[no-untyped-def]
+    def simple_member(m, by_defender):  # type: ignore[no-untyped-def]
         if not m:
             return None
         attacks_list = getattr(m, "attacks", [])  # type: ignore[arg-type]
         member_tag = getattr(m, "tag", "")  # type: ignore[arg-type]
 
-        # Calculate defensive stats by iterating through opponent attacks
-        # This ensures we capture ALL attacks including late attacks in CWL
-        best_opp_attack = find_best_opponent_attack(member_tag, opponent_members)  # type: ignore[arg-type]
-        total_defensive_stars = calculate_defensive_stars(member_tag, opponent_members)  # type: ignore[arg-type]
+        # Defensive stats from the opponents' own attack lists, which include late CWL attacks.
+        best_opp_attack, total_defensive_stars = defensive_stats(member_tag, by_defender)  # type: ignore[misc]
 
         # Safely get previous_best_opponent_attack with exception handling
         previous_best_attack = None
@@ -232,6 +230,7 @@ def build_war_payload(coc_war_obj: Any, my_clan: Any, enemy_clan: Any) -> Dict[s
             return None
         badge_data = simple_badge(getattr(c, "badge", None))  # type: ignore[arg-type]
         members_list = getattr(c, "members", [])  # type: ignore[arg-type]
+        by_defender = index_attacks_by_defender(opponent_members)  # type: ignore[arg-type]
 
         return {  # type: ignore[return-value]
             "tag": getattr(c, "tag", ""),  # type: ignore[arg-type]
@@ -243,7 +242,7 @@ def build_war_payload(coc_war_obj: Any, my_clan: Any, enemy_clan: Any) -> Dict[s
             "attack_wins": getattr(c, "attack_wins", None),  # type: ignore[arg-type]
             "attacks_used": getattr(c, "attacks_used", None),  # type: ignore[arg-type]
             "wins": getattr(c, "wins", None),  # type: ignore[arg-type]
-            "members": [simple_member(m, opponent_members) for m in members_list if m is not None]  # type: ignore[arg-type, misc]
+            "members": [simple_member(m, by_defender) for m in members_list if m is not None]  # type: ignore[arg-type, misc]
         }
 
     # Extract league group information if available

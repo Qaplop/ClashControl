@@ -193,3 +193,31 @@ Leaderboards profiles (Build 229, two warm runs, 23.8 s self time, all threads):
 - `generate_cwl_group_image()` (matplotlib, 3 renders per cycle) most of the rest. Candidate:
   skip the render when the group's data is unchanged.
 - `glob` `_iterdir` 116k directory entries per 2 cycles: a directory listing per cycle.
+
+## 9. Build 230 (approved 2026-12-15): notification pre-filter, payload cache for tracked clans
+
+Cause (§8): during uptime every Phase-1-fetched clan's in-war state enters
+`CACHE.in_war_clan_tags`/`temp_war_stats`, and every non-ended payload enters
+`temp_war_objects` (cap 100,000). The startup loader already restricts both to clans with
+`has_active_subscriptions` ("notifications and leaderboards only apply to subscribed clans");
+the runtime path never did, so a restart hides the growth for a day.
+
+1. `war_notifications._get_active_wars()` skips a war that cannot produce a notification before
+   building its `war_data`: the clan is not tracked (`has_active_subscriptions`, a superset of the
+   channel-post rule "direct or family subscription") AND no war member is in
+   `_notification_player_index` or `_notification_watcher_index`. Those wars reach neither a DM
+   (no Discord id for any member, no watcher) nor a channel post (no subscribed guild), and
+   `_process_war_for_notifications()` has no other effect, so the sent notifications are
+   unchanged. Expected: 27k -> ~1k wars per cycle after a day, ~14-16 s CPU per cycle saved.
+2. `save_war_object()` keeps the payload in `temp_war_objects` only for tracked clans (the same
+   rule as the startup loader); other clans' entries are dropped. `get_current_war_data()` reads
+   the temp file on a miss (unchanged fallback). Readers: war info text (tracked clans) and CWL
+   group stats (group-mates of tracked clans: a few extra file reads per render during CWL).
+   Expected: `temp_war_objects` stays at ~1k instead of 32k after a day, ~2.5M fewer live dicts
+   and lists at the nightly census, shorter gen-2 GC pauses (#0163 Finding A).
+   `temp_war_stats` is NOT restricted: player search and the Phase-3 merge read it for all clans.
+
+Verify on PROD: `[NOTIFY-TIMING]` active_wars stays near the restart level after 24 h;
+`[MEM-GAUGES]` temp_war_objects stays ~1k; `[CYCLE-PHASES]` war-notifications < 1 s after 24 h;
+`[HEAP-CENSUS]` live objects and `[GC-AUTO]` pause lengths lower than on 2026-12-15; DM and
+channel reminders still arrive (sent counts in the log comparable).

@@ -65,8 +65,8 @@ from clashcontrol.coc_health import coc_retry
 from clashcontrol.coc_cache import CoCClanCache
 
 # Maximum number of full war payload dicts kept in temp_war_objects at any time.
-# Each entry is ~61 KB (measured); 100 000 entries ≈ 6.1 GB (server-machine has 10 GB RAM, 9 GB
-# reserved for the bot). This covers the full CWL working set (~100k active wars).
+# Each entry is ~61 KB (measured). Only tracked clans are cached (save_war_object), so the
+# working set is about the number of tracked clans in war; this cap is a safety net.
 # Single-entry FIFO eviction is optimal: uniform polling means no cold entries exist,
 # so LRU offers no advantage; bulk eviction would only create more cache misses.
 # War-ended evictions still fire independently; this cap is a safety net.
@@ -3542,9 +3542,17 @@ class CacheManager:
             # Skip war_ended — those wars are immediately queued for finalization
             # and the JSON is read from disk anyway.  Caching them inflates
             # temp_war_objects by ~40 KB × 10k entries = 400 MB during CWL season.
+            # Only tracked clans (has_active_subscriptions, the startup loader's rule): their
+            # readers are war info and CWL group stats, and caching every fetched clan grew the
+            # cache to 32k payloads after a day, the largest part of the heap the gen-2 GC
+            # walks (tracker #0164 §9). Other clans' readers use the disk fallback.
             # NOTE: coc.WarState.war_ended.name == "war_ended" (snake_case), so we
             # normalise by stripping underscores before comparing.
-            if my_clan_tag and war_state.lower().replace('_', '') != 'warended':
+            if (
+                my_clan_tag
+                and war_state.lower().replace('_', '') != 'warended'
+                and self.is_tracked_clan(my_clan_tag)
+            ):
                 self.temp_war_objects[my_clan_tag] = payload
                 # Evict the oldest entry (FIFO) if the cap is exceeded.
                 # Single-entry eviction is optimal: polling is uniform across all clans,
@@ -3556,7 +3564,8 @@ class CacheManager:
                     except StopIteration:
                         pass
             elif my_clan_tag:
-                # Evict any stale in_war entry so get_current_war_data() falls back to disk.
+                # Evict any stale entry (war ended, or the clan is no longer tracked) so
+                # get_current_war_data() falls back to disk.
                 self.temp_war_objects.pop(my_clan_tag, None)
             
             # Keep filepath, state and end_time current in temp_war_metadata so
@@ -3629,6 +3638,19 @@ class CacheManager:
             import traceback
             logging.error(f"Stack trace: {traceback.format_exc()}")
             return False
+
+    def is_tracked_clan(self, clan_tag: str) -> bool:
+        """Is this clan tracked (``has_active_subscriptions`` in the clan name cache)?
+
+        Args:
+            clan_tag: The clan tag, with ``#``.
+
+        Returns:
+            True when the clan has any active relationship to a guild (see
+            ``_calculate_subscription_status()``); False for unknown clans.
+        """
+        clan_data = self.clan_name_cache.get(clan_tag)
+        return isinstance(clan_data, dict) and bool(clan_data.get("has_active_subscriptions"))
 
     def get_current_war_data(self, clan_tag: str) -> Any:
         """

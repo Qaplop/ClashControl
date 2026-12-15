@@ -1034,3 +1034,19 @@ CWL DM re-route; `leaderboards` and `reposts` are only present when Discord is a
 Always set a cycle phase through `set_cycle_phase()`, never by assigning
 `QBcore.current_cycle_phase` (that skips the timer). Nightly maintenance is the exception: it
 can run outside a cycle and saves/restores the label directly.
+
+## Costs that grow with uptime: per-cycle work over the war caches (tracker #0164)
+
+Phase 1 fetches far more clans than are tracked, and every fetched in-war clan enters
+`CACHE.in_war_clan_tags` / `temp_war_stats`. The startup loader only fills them for tracked
+clans (`has_active_subscriptions`), so a restart hides any per-cycle cost that walks them: on
+PROD (Build 228, 2026-12-15) the war-notification pass grew from 0.2 s after a restart to
+14-17 s CPU per cycle after a day (`active_wars` 242 -> 27,600), and `temp_war_objects` from 289
+to 32,468 payloads, which tripled the live heap and lengthened the gen-2 GC pauses to 7-9 s.
+
+Since Build 230: `_get_active_wars()` skips wars that cannot notify anyone (`_war_may_notify()`:
+untracked clan and no member with reminders on or watched), and `save_war_object()` caches the
+payload only for tracked clans (`CacheManager.is_tracked_clan()`); everyone else's readers use
+the temp file. Rule for new code: anything that walks a war cache every cycle must say which
+clans it needs, and a performance check must compare a cycle after a day of uptime, never only
+the first hour after a restart.

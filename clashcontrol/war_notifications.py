@@ -291,6 +291,36 @@ async def check_wars_for_notifications() -> None:
         )
 
 
+def _war_may_notify(clan_tag: str, temp_stats: Dict[str, Any]) -> bool:
+    """Can this war produce a war reminder at all? Checked before its war_data is built.
+
+    During uptime every clan Phase 1 fetches enters ``in_war_clan_tags``/``temp_war_stats``
+    (27k wars after a day on PROD, tracker #0164 §8), but a war only leads to a DM when a member
+    is in ``_notification_player_index`` or ``_notification_watcher_index``, and to a channel
+    post only when a guild subscribes to the clan (directly or via a family), which implies
+    ``has_active_subscriptions``. A war passing neither test would send nothing in
+    ``_process_war_for_notifications()``, so skipping it changes no notification.
+    Requires the indices of the current cycle (built by ``check_wars_for_notifications()``).
+
+    Args:
+        clan_tag: The in-war clan.
+        temp_stats: Its ``CACHE.temp_war_stats`` entry (player tag -> stats row).
+
+    Returns:
+        True when the clan is tracked or a member has reminders on or is watched.
+    """
+    if CACHE.is_tracked_clan(clan_tag):
+        return True
+    for stats in temp_stats.values():
+        player_tag = str(stats.get("PlayerID") or "").lstrip("#")
+        if player_tag and (
+            player_tag in _notification_player_index
+            or player_tag.upper() in _notification_watcher_index
+        ):
+            return True
+    return False
+
+
 def _get_active_wars() -> List[Tuple[str, str, Dict[str, Any]]]:
     """
     Retrieve all active wars from in-memory caches only (zero filesystem I/O).
@@ -305,6 +335,8 @@ def _get_active_wars() -> List[Tuple[str, str, Dict[str, Any]]]:
 
     Filters:
         - Clan must be in CACHE.in_war_clan_tags (state == "in_war")
+        - The war must be able to notify someone (_war_may_notify: tracked clan, or a member
+          with reminders on or watched as a buddy)
         - War end time must be in the future (computed from actual UTC datetime,
           not the stale seconds_until snapshot stored in the Timestamp string)
         - Threshold filtering done per-guild in _process_war_for_notifications
@@ -333,6 +365,9 @@ def _get_active_wars() -> List[Tuple[str, str, Dict[str, Any]]]:
 
         temp_stats = CACHE.temp_war_stats.get(clan_tag, {})
         if not temp_stats:
+            continue
+
+        if not _war_may_notify(clan_tag, temp_stats):
             continue
 
         # WarID format in temp_war_stats: "{OPP_CLEAN}_{YYYYMMDDHHMM}"

@@ -221,6 +221,8 @@ def test_get_active_wars_filters_by_state_and_time(monkeypatch: pytest.MonkeyPat
     # _get_active_wars now iterates CACHE.in_war_clan_tags (O(n_active)) instead of
     # all temp_war_metadata entries. Only CLAN1 is in_war; CLAN2 is war_ended.
     CACHE.in_war_clan_tags = {"#CLAN1"}
+    # CLAN1 is tracked, so it can produce a channel notification (_war_may_notify).
+    monkeypatch.setitem(CACHE.clan_name_cache, "#CLAN1", {"name": "Clan1", "has_active_subscriptions": True})
 
     try:
         wars = wn._get_active_wars()
@@ -231,6 +233,43 @@ def test_get_active_wars_filters_by_state_and_time(monkeypatch: pytest.MonkeyPat
         CACHE.temp_war_metadata = original_metadata
         CACHE.temp_war_stats = original_stats
         CACHE.in_war_clan_tags = original_in_war
+
+
+def _in_war_clan(cache, tag: str, member_tag: str) -> None:
+    cache.temp_war_metadata[tag] = {
+        "state": "in_war", "start_time": "", "end_time": "<Timestamp seconds_until=3600>",
+    }
+    cache.temp_war_stats[tag] = {
+        member_tag: {"WarID": "OPP9_202604030000", "Max_Attacks": 2, "PlayerID": member_tag,
+                     "Player": "P", "Attacks": 0},
+    }
+    cache.in_war_clan_tags.add(tag)
+
+
+@pytest.mark.parametrize("tracked,player_index,watcher_index,expected", [
+    (False, {}, {}, False),                          # nobody can be notified: skipped
+    (True, {}, {}, True),                            # tracked clan: channel post possible
+    (False, {"MEMX": "111"}, {}, True),              # member has war reminders on
+    (False, {}, {"MEMX": ["222"]}, True),            # member watched as a buddy
+])
+def test_get_active_wars_skips_wars_that_cannot_notify(
+    monkeypatch: pytest.MonkeyPatch, tracked: bool, player_index: dict, watcher_index: dict,
+    expected: bool,
+) -> None:
+    """Tracker #0164 §9: only wars that can produce a DM or a channel post are built."""
+    import clashcontrol.war_notifications as wn
+    from clashcontrol.cache_manager import CACHE
+
+    monkeypatch.setattr(CACHE, "temp_war_metadata", {})
+    monkeypatch.setattr(CACHE, "temp_war_stats", {})
+    monkeypatch.setattr(CACHE, "in_war_clan_tags", set())
+    monkeypatch.setitem(CACHE.clan_name_cache, "#CLANX", {"name": "X", "has_active_subscriptions": tracked})
+    monkeypatch.setattr(wn, "_notification_player_index", player_index)
+    monkeypatch.setattr(wn, "_notification_watcher_index", watcher_index)
+    _in_war_clan(CACHE, "#CLANX", "#MEMX")
+
+    wars = wn._get_active_wars()
+    assert [w[0] for w in wars] == (["#CLANX"] if expected else [])
 
 
 @pytest.mark.smoke

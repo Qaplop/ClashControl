@@ -7,6 +7,17 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-15 (1)  Build 230.
+- Tracker #0164 §9 (PROD 2026-12-15: the war-notification pass grew to 14-17 s CPU per cycle
+  after a day, active_wars 242 -> 27,600; temp_war_objects 289 -> 32,468 payloads, the heap
+  behind the 7-9 s gen-2 GC pauses of #0163): _get_active_wars() skips wars that cannot notify
+  anyone (untracked clan, no member with reminders on or watched), same notifications as
+  before; save_war_object() caches payloads only for tracked clans (new
+  CacheManager.is_tracked_clan()), other readers use the temp file as after a restart.
+- Files: clashcontrol/war_notifications.py, clashcontrol/cache_manager.py, QBcore.py,
+  docs/PERFORMANCE_TUNING.md, plans/tracker-0164-update-cycle-profile.md §9, tests
+  test_war_notifications_phase4.py, test_war_save_notify_phase5.py. Full suite: 4223 passed.
+
 2026-12-13 (12)  Build 229.
 - Tracker #0164, from the PROD Phase-1 profiles: build_war_payload() computes
   previousBestOpponentAttack from its defender index instead of coc.py's property (O(n²) per

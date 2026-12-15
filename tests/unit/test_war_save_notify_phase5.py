@@ -463,3 +463,49 @@ class TestGetPlayersNeedingReminders:
         result = self._fn()("#CLAN1", "WAR2", self._war_data(members=members, attacks_per_member=2))
         assert len(result) == 1
         assert result[0]["attacks_remaining"] == 2
+
+
+# ===========================================================================
+# save_war_object — payload cache only for tracked clans (tracker #0164 §9)
+# ===========================================================================
+
+class TestWarPayloadCacheTrackedOnly:
+    def _cm(self, tracked: bool):
+        from clashcontrol.cache_manager import CacheManager
+        cm = CacheManager()
+        cm.db_manager = MagicMock()
+        cm.clan_name_cache["#MYCLAN1"] = {"name": "MyClan", "has_active_subscriptions": tracked}
+        return cm
+
+    def _save(self, cm, tmp_path, monkeypatch, state="in_war"):
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "data" / "temp").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "data" / "archive").mkdir(parents=True, exist_ok=True)
+        assert cm.save_war_object(_make_war_obj(state=state)) is True
+
+    def test_tracked_clan_payload_is_cached(self, tmp_path, monkeypatch):
+        cm = self._cm(tracked=True)
+        self._save(cm, tmp_path, monkeypatch)
+        assert cm.temp_war_objects["#MYCLAN1"]["clan"]["tag"] == "#MYCLAN1"
+
+    def test_untracked_clan_payload_not_cached_but_written(self, tmp_path, monkeypatch):
+        cm = self._cm(tracked=False)
+        cm.temp_war_objects["#MYCLAN1"] = {"stale": True}  # from when it was still tracked
+        self._save(cm, tmp_path, monkeypatch)
+        assert "#MYCLAN1" not in cm.temp_war_objects
+        assert len(list((tmp_path / "data" / "temp").glob("shard_*/*.json"))) == 1
+        assert cm.temp_war_metadata["#MYCLAN1"]["state"] == "in_war"
+
+    def test_untracked_clan_read_falls_back_to_disk(self, tmp_path, monkeypatch):
+        cm = self._cm(tracked=False)
+        self._save(cm, tmp_path, monkeypatch)
+        assert cm.temp_war_metadata["#MYCLAN1"].get("filepath")  # the disk fallback's path
+        data = cm.get_current_war_data("#MYCLAN1")
+        assert data is not None and data["clan"]["tag"] == "#MYCLAN1"
+
+    def test_is_tracked_clan(self):
+        cm = self._cm(tracked=True)
+        assert cm.is_tracked_clan("#MYCLAN1") is True
+        assert cm.is_tracked_clan("#UNKNOWN") is False
+        cm.clan_name_cache["#MYCLAN1"]["has_active_subscriptions"] = False
+        assert cm.is_tracked_clan("#MYCLAN1") is False

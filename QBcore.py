@@ -88,7 +88,7 @@ BOT_VERSION: str = "1.3.51"
 # AGENTS.md.  BOT_VERSION answers "which release is this?";
 # BOT_BUILD answers "which edit of it is actually running?", which is the question that
 # matters when reading the server-machine's log after a file-copy deploy.
-BOT_BUILD: int = 231
+BOT_BUILD: int = 232
 
 # Coarse label of what the periodic update cycle is doing right now, written at phase
 # boundaries in ClashControl.py and read by the stall sampler (clashcontrol/loop_diagnostics.py,

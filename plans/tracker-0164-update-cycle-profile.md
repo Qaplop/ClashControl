@@ -231,3 +231,20 @@ after the sweep could have (full rotation ~12 cycles instead of ~2.4), so its cl
 redundant league-war lookups for that hour; on day 15 the window-closed marking of all groups
 takes ~1 h instead of ~12 min. Standings are never touched; `/cwlinfo` renders set the flag on
 their own. (a) and (b) not built. Verify in January: `cwl-ended-sweep` in `[CYCLE-PHASES]`.
+
+## 11. Build 232 (approved 2026-12-15): leaderboard memos
+
+From the Build 229 leaderboard profiles (§8): text width ~28%, `_run_sim_prebuilt` ~17%
+(10 wars x 1,000 simulations, in-process, the pool never starts at n_sim=1000), and
+`generate_cwl_group_image` most of the rest during CWL. All three now memoized
+(PERFORMANCE_TUNING.md, "Leaderboard pass: render only what changed"):
+
+- Width: per-character and per-cell cache. Offline, 800 real names: 129 ms -> 23 ms cold,
+  0.1 ms warm. Old and new output identical for 63,004 DEV names x 3 widths plus 3,000 random
+  Unicode strings.
+- Win probability: memo keyed on the simulation inputs; the owner accepted that the posted
+  win % stays fixed while a war does not change.
+- CWL image: re-rendered only when standings change; no effect until CWL starts on 1 January.
+
+Verify on PROD: the leaderboards phase in `[CYCLE-PHASES]` after a day of uptime; in January the
+CWL image render count.

@@ -475,6 +475,10 @@ class CacheManager:
         # Maintained by load_all_temp_war_stats(), save_war_object(), and set_temp_war_stats().
         # Allows _get_active_wars() to skip iterating all 18k+ temp_war_metadata entries.
         self.in_war_clan_tags: Set[str] = set()
+        # Last rendered CWL group-standings PNG per highlighted clan: (season, standings
+        # fingerprint, png). render_cwl_group_image_cached() returns it while the standings are
+        # unchanged, so the matplotlib render runs only when a CWL result changes.
+        self.cwl_group_image_cache: Dict[str, Tuple[str, str, bytes]] = {}
         # Raw temp file count from the most recent disk scan (startup or cycle pre-scan).
         # Updated by load_all_temp_war_stats() and the ClashControl.py cycle pre-scan.
         # Used by get_war_file_stats() so "total" matches actual disk files rather than

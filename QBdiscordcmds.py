@@ -51,7 +51,7 @@ from typing import Optional, Union, Any, Dict, List, Tuple, Set
 from QBhelperfunctions import (
     generate_leaderboard_text, generate_cwlinfo_embeds, generate_cwlinfo_comp_embeds, post_discord_content_with_tracking, post_leaderboard_to_discord,
     update_clan_war_info_and_stats, update_capital_raid_for_clan, generate_cwl_group_analysis_embeds,
-    update_cwl_group_stats, generate_cwl_group_image,
+    update_cwl_group_stats, render_cwl_group_image_cached,
     build_cwl_opponent_embeds, parse_month_argument, resolve_subscription_period,
     coc_clan_profile_url, coc_player_profile_url, LEADERBOARD_SCOPES,
 )
@@ -859,7 +859,7 @@ async def leaderboard(
                         ephemeral=True,
                     )
                 else:
-                    img_bytes = await asyncio.to_thread(generate_cwl_group_image, standings, _season, tag)
+                    img_bytes = await asyncio.to_thread(render_cwl_group_image_cached, standings, _season, tag)
                     if is_dm:
                         await interaction.followup.send(file=discord.File(io.BytesIO(img_bytes), filename="cwlgroup.png"))
                     elif isinstance(interaction.channel, (discord.TextChannel, discord.Thread)):
@@ -5659,7 +5659,7 @@ async def _render_whois_clan_mode(
                               clan_name=CACHE.get_clan_name(clan_tag, clan_tag), tag=clan_tag, season=season or "—"),
                 color=discord.Color.orange(),
             )], []
-        img_bytes = await asyncio.to_thread(generate_cwl_group_image, standings, season, clan_tag)
+        img_bytes = await asyncio.to_thread(render_cwl_group_image_cached, standings, season, clan_tag)
         embed = discord.Embed(color=discord.Color.blue())
         embed.set_image(url="attachment://cwlgroup.png")
         return [], [embed], [discord.File(io.BytesIO(img_bytes), filename="cwlgroup.png")]

@@ -7,6 +7,18 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-15 (3)  Build 232.
+- Tracker #0164 §11, leaderboard pass (PROD profile: ~28% text width, ~17% win-probability
+  simulation, CWL image render): player-name width is cached per character and per finished
+  cell (identical output, checked on 63k names); monte_carlo_war_prediction() returns the stored
+  result while the war's simulation inputs are unchanged (the posted win % no longer jitters
+  between cycles, owner-approved); the CWL group PNG is re-rendered only when the standings
+  change (render_cwl_group_image_cached(), CACHE.cwl_group_image_cache).
+- Files: clashcontrol/formatting.py, QBwarsim.py, QBhelperfunctions.py, ClashControl.py,
+  QBdiscordcmds.py, clashcontrol/cache_manager.py, QBcore.py, docs/PERFORMANCE_TUNING.md,
+  plans/tracker-0164-update-cycle-profile.md; tests conftest.py, test_warsim_memo.py,
+  test_cwl_group_image_cache.py, test_formatting_width_cache.py. Full suite: 4252 passed.
+
 2026-12-15 (2)  Build 231.
 - Tracker #0164 §10: CWL-ended sweep runs 1 batch of 500 groups per cycle instead of 5 (~4 s ->
   ~0.8 s CPU per cycle in the first half of a CWL month). A finished group's cwl_ended flag can

@@ -73,6 +73,15 @@ def review_timeout_seconds(pytestconfig: pytest.Config) -> int:
         return 0
 
 
+@pytest.fixture(autouse=True)
+def _clear_monte_carlo_memo():
+    """Keep QBwarsim's Monte Carlo result memo from carrying results between tests."""
+    yield
+    warsim = sys.modules.get("QBwarsim")
+    if warsim is not None:
+        warsim.clear_monte_carlo_memo()
+
+
 @pytest.fixture
 def fixtures_dir() -> Path:
     return Path(__file__).parent / "fixtures"

@@ -199,6 +199,123 @@ def apply_cwl_mode_suffix(mode: str, cwl_only: bool) -> str:
     return f"{mode}_cwl"
 
 
+# Character widths used by text_display_width_float() to calculate accurate render widths in Discord
+#
+# UNICODE SPACE CHARACTER EMPIRICAL FINDINGS (2026-02-07):
+# Tested on both PC and iPad Discord with 40× repetitions to measure actual rendering widths.
+# 
+# KEY FINDINGS FOR WIDTH ADJUSTMENT:
+# 1. Ideographic Space (\u3000): Renders at width 1.665 on BOTH PC and iPad
+#    - Use for large width adjustments (adds ~0.665 per space replaced)
+# 2. Braille Pattern Blank (\u2800): Renders at width 1.113 on BOTH PC and iPad
+#    - Use for small width adjustments (adds ~0.113 per space replaced)
+# 3. All other Unicode space variants (hair, thin, en, em, etc.): Render at width 1.0 on iPad
+#    - These are USELESS for width adjustments on mobile devices
+#    - Since CoC is primarily mobile, optimize for iPad/mobile rendering
+# 4. STRATEGY: Use Ideographic Space and Braille Pattern Blank to fine-tune column alignment
+#    by replacing regular blanks in padding when needed to reach exact target width
+#
+_SPECIAL_CHAR_WIDTHS: Dict[str, float] = {
+    '\u3000': 1.665,  # Ideographic space
+    '\u2800': 1.113,  # Braille Pattern Blank
+    '⚡': 2.25,      # Lightning symbol
+    '⚔': 2.25,       # Crossed swords
+    '☽': 0.97,       # U+263D Crescent Moon
+    '๏': 1.11,       # U+0E4F Thai Character Fongman
+    '☾': 0.97,       # U+263E Crescent Moon
+    '⊙': 1.48,       # U+2299 Circled Dot Operator
+    '☠': 1.48,       # U+2620 Skull and Crossbones
+    '💀': 2.21,       # U+2620 Skull and Crossbones
+    '☢': 1.5,        # U+2622 Radioactive sign
+    'ʍ': 1.00,       # U+028D Latin Small Letter Turned W
+    '♥': 1.00,       # Heart symbol
+    '♠': 1.00,       # Spade symbol
+    '♣': 1.00,       # Club symbol
+    '♤': 1.07,       # Spade symbol
+    '♡': 1.07,       # Heart symbol
+    '♧': 1.07,       # Club symbol
+    '❣': 1.165,      # Heavy heart exclamation mark ornament (U+2763)
+    '⭐': 2.21,       # Star Emoji (U+2B50) - best cross-platform consistency for iPad/PC
+    'ᗷ': 1.14,       # U+15F7
+    'ᗩ': 1.33,       # U+15F9
+    'ᑎ': 1.26,       # U+145E
+    'ᘜ': 1.18,       # U+161C
+    'ᇈ': 1.50,       # U+11C8 Hangul Jongseong Nieun-Pansios
+    '✌': 2.25,      # Victory hand (U+270C)
+    '✌️': 2.25,      # Victory hand with Variation Selector-16 (emoji style)
+    '㉿': 1.67,       # U+32FF SQUARE CORPORATION - renders as full-width character
+    '👑': 2.21,       # Crown Emoji (U+1F451) - best cross-platform consistency for iPad/PC
+    'Ֆ': 1.20,       # U+0546 Armenian Capital Letter Feh
+    'Λ': 1.67,       # U+039B Greek Capital Letter Lambda - Greek block, cat=Lu, not caught by any range
+    'ω': 1.67,       # U+03C9 Greek Small Letter Omega - Greek block, cat=Ll, not caught by any range
+    'Ξ': 1.67,       # U+039E Greek Capital Letter Xi - Greek block, cat=Lu, not caught by any range
+    'σ': 1.67,       # U+03C3 Greek Small Letter Sigma - Greek block, cat=Ll, not caught by any range
+    '⭕': 2.21,      # U+2B55 Large Red Circle (often used as "O" symbol in player names)
+    '•': 1.00,       # U+2022 BULLET - appears in every BB •Name• player; cat=Po, not caught by any range
+    'ʜ': 1.00,       # U+029C LATIN LETTER SMALL CAPITAL H - IPA Extensions (0x0250-0x02AF), outside 1D00-1D7F range
+    'ʙ': 1.00,       # U+0299 LATIN LETTER SMALL CAPITAL B - IPA Extensions
+    'ʟ': 1.00,       # U+029F LATIN LETTER SMALL CAPITAL L - IPA Extensions
+    'ɴ': 1.00,       # U+0274 LATIN LETTER SMALL CAPITAL N - IPA Extensions
+    'ꜱ': 0.75,       # U+A731 LATIN LETTER SMALL CAPITAL S - Unified Canadian Ext. (0xA700+), outside 1D00-1D7F
+    'ϟ': 0.97,       # U+03DF GREEK SMALL LETTER KOPPA - Greek block, cat=Ll, not caught by any range
+    '⍭': 1.13,       # U+236D APL FUNCTIONAL SYMBOL STILE TILDE - APL block (0x2300-0x23FF), cat=So but not in emoji ranges
+    '➂': 1.367,          # U+2782 DINGBAT NEGATIVE CIRCLED DIGIT THREE - Dingbats block (0x2700-0x27BF), cat=No, not in emoji ranges
+    '❆': 1.267,          # U+2746 SNOWFLAKE - Dingbats block (0x2700-0x27BF), cat=So, not in emoji ranges
+    '✞': 1.083,          # U+271E LATIN CROSS - Dingbats block (0x2700-0x27BF), cat=So, not in emoji ranges
+    '⚝': 1.467,          # U+269D OUTLINED WHITE STAR - Dingbats block (0x2700-0x27BF), cat=So, not in emoji ranges
+    '➳': 1.34,          # U+2793 HEAVY WIDE-HEADED RIGHTWARDS ARROW - Dingbats block (0x2700-0x27BF), cat=So, not in emoji ranges
+    '⚜': 1.2,          # U+269C FLEUR-DE-LIS - Dingbats block (0x2700-0x27BF), cat=So, not in emoji ranges
+    '✯': 1.367,          # U+269C FLEUR-DE-LIS - Dingbats block (0x2700-0x27BF), cat=So, not in emoji ranges
+    '☣': 1.25,          # U+2623 Biohazard Sign - Dingbats block (0x2700-0x27BF), cat=So, not in emoji ranges
+}
+_ZERO_WIDTH_CATS = {"Mn", "Me", "Cf"}
+_ZERO_WIDTH_CHARS = {"\u200d", "\ufe0f"}  # ZWJ, VS16
+
+
+@functools.lru_cache(maxsize=16384)
+def _discord_char_width(ch: str) -> float:
+    """
+    Display width of one character in Discord's monospace font.
+
+    Memoized per character: the leaderboard layout measures every prefix of every
+    player name, so the same characters are looked up hundreds of thousands of times
+    per update cycle. The result depends only on the character.
+
+    Args:
+        ch (str): A single character
+    Returns:
+        float: Its width; 0.0 for zero-width and formatting characters
+    """
+    if ch in _ZERO_WIDTH_CHARS or unicodedata.category(ch) in _ZERO_WIDTH_CATS:  # Should not happen since player-names are already normalized
+        return 0.0
+    if ch in _SPECIAL_CHAR_WIDTHS:
+        return _SPECIAL_CHAR_WIDTHS[ch]
+    # Check if ch is an emoji (Unicode emoji block or presentation property)
+    if unicodedata.category(ch) in {"So"} and (
+        0x1F600 <= ord(ch) <= 0x1F64F or  # Emoticons
+        0x1F300 <= ord(ch) <= 0x1F5FF or  # Misc Symbols and Pictographs
+        0x1F680 <= ord(ch) <= 0x1F6FF or  # Transport and Map
+        0x1F700 <= ord(ch) <= 0x1F77F or  # Alchemical Symbols
+        0x1F780 <= ord(ch) <= 0x1F7FF or  # Geometric Shapes Extended
+        0x1F800 <= ord(ch) <= 0x1F8FF or  # Supplemental Arrows-C
+        0x1F900 <= ord(ch) <= 0x1F9FF or  # Supplemental Symbols and Pictographs
+        0x1FA00 <= ord(ch) <= 0x1FA6F or  # Chess Symbols
+        0x1FA70 <= ord(ch) <= 0x1FAFF or  # Symbols and Pictographs Extended-A
+        0x2600 <= ord(ch) <= 0x26FF or    # Misc symbols (includes ⚡)
+        0x2700 <= ord(ch) <= 0x27BF       # Dingbats
+    ):
+        return 2.25
+    # Empirical: East Asian chars (Han, Katakana, Hiragana, Hangul, etc.)
+    east_asian = unicodedata.east_asian_width(ch)
+    if east_asian in ("F", "W"):
+        return 1.67
+    # Empirical: Latin small capital letters (Unicode block U+1D00–U+1D7F)
+    codepoint = ord(ch)
+    if 0x1D00 <= codepoint <= 0x1D7F and unicodedata.category(ch) == "Ll":
+        return 1.00 #was 0.97
+    return float(wcwidth(ch))
+
+
 def text_display_width_float(s: str) -> float:
     """
     Estimate display width for Discord, using custom logic for special Unicode characters, emoji, and micro spaces.
@@ -210,111 +327,9 @@ def text_display_width_float(s: str) -> float:
     Returns:
         float: Estimated display width for Discord monospace font
     """
-    # width helpers used in text_display_width_float to calculate accurate render widths in Discord
-    #
-    # UNICODE SPACE CHARACTER EMPIRICAL FINDINGS (2026-02-07):
-    # Tested on both PC and iPad Discord with 40× repetitions to measure actual rendering widths.
-    # 
-    # KEY FINDINGS FOR WIDTH ADJUSTMENT:
-    # 1. Ideographic Space (\u3000): Renders at width 1.665 on BOTH PC and iPad
-    #    - Use for large width adjustments (adds ~0.665 per space replaced)
-    # 2. Braille Pattern Blank (\u2800): Renders at width 1.113 on BOTH PC and iPad
-    #    - Use for small width adjustments (adds ~0.113 per space replaced)
-    # 3. All other Unicode space variants (hair, thin, en, em, etc.): Render at width 1.0 on iPad
-    #    - These are USELESS for width adjustments on mobile devices
-    #    - Since CoC is primarily mobile, optimize for iPad/mobile rendering
-    # 4. STRATEGY: Use Ideographic Space and Braille Pattern Blank to fine-tune column alignment
-    #    by replacing regular blanks in padding when needed to reach exact target width
-    #
-    SPECIAL_CHAR_WIDTHS = {
-        '\u3000': 1.665,  # Ideographic space
-        '\u2800': 1.113,  # Braille Pattern Blank
-        '⚡': 2.25,      # Lightning symbol
-        '⚔': 2.25,       # Crossed swords
-        '☽': 0.97,       # U+263D Crescent Moon
-        '๏': 1.11,       # U+0E4F Thai Character Fongman
-        '☾': 0.97,       # U+263E Crescent Moon
-        '⊙': 1.48,       # U+2299 Circled Dot Operator
-        '☠': 1.48,       # U+2620 Skull and Crossbones
-        '💀': 2.21,       # U+2620 Skull and Crossbones
-        '☢': 1.5,        # U+2622 Radioactive sign
-        'ʍ': 1.00,       # U+028D Latin Small Letter Turned W
-        '♥': 1.00,       # Heart symbol
-        '♠': 1.00,       # Spade symbol
-        '♣': 1.00,       # Club symbol
-        '♤': 1.07,       # Spade symbol
-        '♡': 1.07,       # Heart symbol
-        '♧': 1.07,       # Club symbol
-        '❣': 1.165,      # Heavy heart exclamation mark ornament (U+2763)
-        '⭐': 2.21,       # Star Emoji (U+2B50) - best cross-platform consistency for iPad/PC
-        'ᗷ': 1.14,       # U+15F7
-        'ᗩ': 1.33,       # U+15F9
-        'ᑎ': 1.26,       # U+145E
-        'ᘜ': 1.18,       # U+161C
-        'ᇈ': 1.50,       # U+11C8 Hangul Jongseong Nieun-Pansios
-        '✌': 2.25,      # Victory hand (U+270C)
-        '✌️': 2.25,      # Victory hand with Variation Selector-16 (emoji style)
-        '㉿': 1.67,       # U+32FF SQUARE CORPORATION - renders as full-width character
-        '👑': 2.21,       # Crown Emoji (U+1F451) - best cross-platform consistency for iPad/PC
-        'Ֆ': 1.20,       # U+0546 Armenian Capital Letter Feh
-        'Λ': 1.67,       # U+039B Greek Capital Letter Lambda - Greek block, cat=Lu, not caught by any range
-        'ω': 1.67,       # U+03C9 Greek Small Letter Omega - Greek block, cat=Ll, not caught by any range
-        'Ξ': 1.67,       # U+039E Greek Capital Letter Xi - Greek block, cat=Lu, not caught by any range
-        'σ': 1.67,       # U+03C3 Greek Small Letter Sigma - Greek block, cat=Ll, not caught by any range
-        '⭕': 2.21,      # U+2B55 Large Red Circle (often used as "O" symbol in player names)
-        '•': 1.00,       # U+2022 BULLET - appears in every BB •Name• player; cat=Po, not caught by any range
-        'ʜ': 1.00,       # U+029C LATIN LETTER SMALL CAPITAL H - IPA Extensions (0x0250-0x02AF), outside 1D00-1D7F range
-        'ʙ': 1.00,       # U+0299 LATIN LETTER SMALL CAPITAL B - IPA Extensions
-        'ʟ': 1.00,       # U+029F LATIN LETTER SMALL CAPITAL L - IPA Extensions
-        'ɴ': 1.00,       # U+0274 LATIN LETTER SMALL CAPITAL N - IPA Extensions
-        'ꜱ': 0.75,       # U+A731 LATIN LETTER SMALL CAPITAL S - Unified Canadian Ext. (0xA700+), outside 1D00-1D7F
-        'ϟ': 0.97,       # U+03DF GREEK SMALL LETTER KOPPA - Greek block, cat=Ll, not caught by any range
-        '⍭': 1.13,       # U+236D APL FUNCTIONAL SYMBOL STILE TILDE - APL block (0x2300-0x23FF), cat=So but not in emoji ranges
-        '➂': 1.367,          # U+2782 DINGBAT NEGATIVE CIRCLED DIGIT THREE - Dingbats block (0x2700-0x27BF), cat=No, not in emoji ranges
-        '❆': 1.267,          # U+2746 SNOWFLAKE - Dingbats block (0x2700-0x27BF), cat=So, not in emoji ranges
-        '✞': 1.083,          # U+271E LATIN CROSS - Dingbats block (0x2700-0x27BF), cat=So, not in emoji ranges
-        '⚝': 1.467,          # U+269D OUTLINED WHITE STAR - Dingbats block (0x2700-0x27BF), cat=So, not in emoji ranges
-        '➳': 1.34,          # U+2793 HEAVY WIDE-HEADED RIGHTWARDS ARROW - Dingbats block (0x2700-0x27BF), cat=So, not in emoji ranges
-        '⚜': 1.2,          # U+269C FLEUR-DE-LIS - Dingbats block (0x2700-0x27BF), cat=So, not in emoji ranges
-        '✯': 1.367,          # U+269C FLEUR-DE-LIS - Dingbats block (0x2700-0x27BF), cat=So, not in emoji ranges
-        '☣': 1.25,          # U+2623 Biohazard Sign - Dingbats block (0x2700-0x27BF), cat=So, not in emoji ranges
-    }
-    ZERO_WIDTH_CATS = {"Mn", "Me", "Cf"}
-    ZERO_WIDTH_CHARS = {"\u200d", "\ufe0f"}  # ZWJ, VS16
-    def discord_wcwidth(ch: str) -> float:
-        if ch in SPECIAL_CHAR_WIDTHS:
-            return SPECIAL_CHAR_WIDTHS[ch]
-        # Check if ch is an emoji (Unicode emoji block or presentation property)
-        if unicodedata.category(ch) in {"So"} and (
-            0x1F600 <= ord(ch) <= 0x1F64F or  # Emoticons
-            0x1F300 <= ord(ch) <= 0x1F5FF or  # Misc Symbols and Pictographs
-            0x1F680 <= ord(ch) <= 0x1F6FF or  # Transport and Map
-            0x1F700 <= ord(ch) <= 0x1F77F or  # Alchemical Symbols
-            0x1F780 <= ord(ch) <= 0x1F7FF or  # Geometric Shapes Extended
-            0x1F800 <= ord(ch) <= 0x1F8FF or  # Supplemental Arrows-C
-            0x1F900 <= ord(ch) <= 0x1F9FF or  # Supplemental Symbols and Pictographs
-            0x1FA00 <= ord(ch) <= 0x1FA6F or  # Chess Symbols
-            0x1FA70 <= ord(ch) <= 0x1FAFF or  # Symbols and Pictographs Extended-A
-            0x2600 <= ord(ch) <= 0x26FF or    # Misc symbols (includes ⚡)
-            0x2700 <= ord(ch) <= 0x27BF       # Dingbats
-        ):
-            return 2.25
-        # Empirical: East Asian chars (Han, Katakana, Hiragana, Hangul, etc.)
-        east_asian = unicodedata.east_asian_width(ch)
-        if east_asian in ("F", "W"):
-            return 1.67
-        # Empirical: Latin small capital letters (Unicode block U+1D00–U+1D7F)
-        codepoint = ord(ch)
-        if 0x1D00 <= codepoint <= 0x1D7F and unicodedata.category(ch) == "Ll":
-            return 1.00 #was 0.97
-        return float(wcwidth(ch))
     total = 0.0
     for c in s:
-        if c in ZERO_WIDTH_CHARS or unicodedata.category(c) in ZERO_WIDTH_CATS:  # Should not happen since player-names are already normalized
-            continue
-        total += discord_wcwidth(c)
-    # DEBUG: Commented out to reduce log verbosity - uncomment for character width debugging
-    # logging.debug(f"Total length of {s}: {total}")
+        total += _discord_char_width(c)
     return total
 
 @functools.lru_cache(maxsize=4096)
@@ -652,6 +667,7 @@ def _find_optimal_space_combination(cell: str, gap: float, target_width: int, wi
 # 4.) Truncate to (intended_column_length - last_"incomplete"_digit) meaning actual_length_after_truncation is between (intended_column_length - 1) and (intended_column_length).
 # 5.) If actual length is not matching intended width exactly, fill up with as many Ideographic Spaces as needed.
 # 6.) Return the final padded cell for rendering.
+@functools.lru_cache(maxsize=4096)
 def best_practice_player_cell(name: str, target_width: int) -> str:
     """
     Construct a player cell using overshoot, trim, and micro-fill strategy with prior normalization.
@@ -661,6 +677,10 @@ def best_practice_player_cell(name: str, target_width: int) -> str:
         target_width (int): Target display width
     Returns:
         str: Padded and normalized player cell string
+
+    Memoized on (name, target_width): the result depends only on the arguments, and the
+    same names are laid out again for every leaderboard posting in every update cycle.
+    maxsize=4096 covers the ~800 cells of one cycle with room for name churn.
     """
     original_name = name  # Keep original for special case detection
     name = normalize_player_name(name) # Step 1.5 Player-Name Normalization

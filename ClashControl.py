@@ -311,7 +311,7 @@ from QBhelperfunctions import (
     generate_leaderboard_text, generate_cwlinfo_embeds, generate_cwlinfo_comp_embeds, post_discord_content_with_tracking,
     post_leaderboard_to_discord, calculate_content_hash,
     fetch_clan_war_data, process_clan_war_data,
-    generate_cwl_group_image, update_cwl_group_stats,
+    render_cwl_group_image_cached, update_cwl_group_stats,
     resolve_subscription_period, coc_clan_profile_url,
 )
 
@@ -920,7 +920,7 @@ async def post_leaderboards_to_subscribed_channels() -> None:
                             logging.info(f"[CWLGROUP] No standings for {clan_tag} / {_season} — skipping.")
                             skipped += 1
                             continue
-                        img_bytes = await asyncio.to_thread(generate_cwl_group_image, standings, _season, clan_tag)
+                        img_bytes = await asyncio.to_thread(render_cwl_group_image_cached, standings, _season, clan_tag)
                         # update_existing=True: edits the same-season message in-place when
                         # content changed, or posts a new message when the season is new.
                         # The old season's message is left untouched (history preserved).

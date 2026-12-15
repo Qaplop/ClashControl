@@ -31,9 +31,11 @@ Integration:
 import os
 import random
 import logging
+import threading
+from collections import OrderedDict
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor, wait as _cf_wait, ALL_COMPLETED
-from typing import Tuple, List, Dict, Any, Optional
+from typing import Tuple, List, Dict, Any, Optional, Hashable
 
 # ---------------------------------------------------------------------------
 # CWL league star distribution data (source: clashspot.net; refresh after each CWL season and note
@@ -97,6 +99,81 @@ CWL_LEAGUE_STAR_DISTRIBUTION: Dict[str, List[float]] = {
 # Applied identically to both sides, so any systematic bias cancels out.
 # ---------------------------------------------------------------------------
 _DEST_FOR_STARS: Tuple[float, ...] = (0.0, 45.0, 75.0, 100.0)
+
+
+# ---------------------------------------------------------------------------
+# Monte Carlo result memo.
+#
+# The simulation is not seeded, so re-running it on an unchanged war moves the
+# posted win percentage by a point or two each cycle, and costs ~200 ms per war
+# on the bot host. monte_carlo_war_prediction() therefore returns the stored
+# result while every simulation input is unchanged (_mc_input_key), and only
+# simulates again after an attack lands or the inputs otherwise change. A
+# memoization of the function, like functools.lru_cache, not runtime data, so
+# it lives here and not in CACHE; bounded LRU, guarded by a lock because the
+# callers run in worker threads.
+# ---------------------------------------------------------------------------
+_MC_MEMO_MAX = 256
+_mc_memo: "OrderedDict[Hashable, Tuple[int, int, int, int]]" = OrderedDict()
+_mc_memo_lock = threading.Lock()
+
+
+def _mc_side_key(side: Dict[str, Any]) -> Tuple[Any, ...]:
+    """Hashable summary of one clan's side of war_data, limited to the simulation inputs.
+
+    Args:
+        side: war_data['clan'] or war_data['opponent'].
+    Returns:
+        Tuple of tag, stars and, per member, tag, town hall and (defender, stars) of each attack.
+    """
+    members = tuple(
+        (
+            m.get('tag', ''),
+            m.get('townhall'),
+            tuple((a.get('defenderTag', ''), a.get('stars')) for a in (m.get('attacks') or [])),
+        )
+        for m in (side.get('members') or [])
+    )
+    return (side.get('tag', ''), side.get('stars', 0), members)
+
+
+def _mc_input_key(
+    war_data: Dict[str, Any],
+    clan_tag: str,
+    n_sim: int,
+    cwl_league_my: Optional[str],
+    cwl_league_opp: Optional[str],
+    player_skill_factors: Optional[Dict[str, float]],
+) -> Tuple[Any, ...]:
+    """Key over everything monte_carlo_war_prediction() and the simulation read.
+
+    Args:
+        war_data: War data dict (clan, opponent, attacks_per_member).
+        clan_tag: Clan the prediction is for.
+        n_sim: Number of simulations.
+        cwl_league_my: CWL league of the clan, or None.
+        cwl_league_opp: CWL league of the opponent, or None.
+        player_skill_factors: Per-player skill factors, or None.
+    Returns:
+        A hashable tuple; equal tuples mean the simulation inputs are identical.
+    """
+    skill = tuple(sorted(player_skill_factors.items())) if player_skill_factors else None
+    return (
+        clan_tag,
+        n_sim,
+        cwl_league_my,
+        cwl_league_opp,
+        war_data.get('attacks_per_member', 2),
+        _mc_side_key(war_data.get('clan', {})),
+        _mc_side_key(war_data.get('opponent', {})),
+        skill,
+    )
+
+
+def clear_monte_carlo_memo() -> None:
+    """Drop every stored Monte Carlo result (tests, or after the probability model changes)."""
+    with _mc_memo_lock:
+        _mc_memo.clear()
 
 
 def get_league_star_probs(cwl_league_name: str) -> Optional[List[float]]:
@@ -935,6 +1012,9 @@ def monte_carlo_war_prediction(war_data: Dict[str, Any], clan_tag: str, n_sim: i
     Run Monte Carlo simulation to predict war outcome probabilities.
     Accepts war_data as a dict (from cache or API, see cache_manager.py and war_data.json example), not a coc.ClanWar object.
     
+    Returns the stored result while all simulation inputs are unchanged (see
+    _mc_input_key); otherwise simulates and stores the result.
+
     Simulates remaining attacks for both clans multiple times to calculate
     win, lose, and draw probabilities along with confidence level.
     
@@ -972,6 +1052,32 @@ def monte_carlo_war_prediction(war_data: Dict[str, Any], clan_tag: str, n_sim: i
         win, lose, draw, conf = monte_carlo_war_prediction(war_data, "#L2J0C0PY")
         # Returns: (75, 20, 5, 85) - 75% win, 20% lose, 5% draw, 85% confidence
     """
+    key = _mc_input_key(war_data, clan_tag, n_sim, cwl_league_my, cwl_league_opp, player_skill_factors)
+    with _mc_memo_lock:
+        hit = _mc_memo.get(key)
+        if hit is not None:
+            _mc_memo.move_to_end(key)
+            return hit
+    result = _monte_carlo_war_prediction_uncached(
+        war_data, clan_tag, n_sim, cwl_league_my, cwl_league_opp, player_skill_factors
+    )
+    with _mc_memo_lock:
+        _mc_memo[key] = result
+        _mc_memo.move_to_end(key)
+        while len(_mc_memo) > _MC_MEMO_MAX:
+            _mc_memo.popitem(last=False)
+    return result
+
+
+def _monte_carlo_war_prediction_uncached(
+    war_data: Dict[str, Any],
+    clan_tag: str,
+    n_sim: int,
+    cwl_league_my: Optional[str],
+    cwl_league_opp: Optional[str],
+    player_skill_factors: Optional[Dict[str, float]],
+) -> Tuple[int, int, int, int]:
+    """Run the simulation; arguments and result as monte_carlo_war_prediction()."""
     # Identify attacking and defending clan
     my_clan = war_data.get('clan', {})
     enemy_clan = war_data.get('opponent', {})

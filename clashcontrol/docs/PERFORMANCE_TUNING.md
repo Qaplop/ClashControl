@@ -1050,3 +1050,22 @@ payload only for tracked clans (`CacheManager.is_tracked_clan()`); everyone else
 the temp file. Rule for new code: anything that walks a war cache every cycle must say which
 clans it needs, and a performance check must compare a cycle after a day of uptime, never only
 the first hour after a restart.
+
+## Leaderboard pass: render only what changed (tracker #0164, Build 232)
+
+The leaderboard pass reposts the same content every cycle, so its cost is mostly recomputing
+unchanged results. Three memos, each keyed on everything the result depends on:
+
+- **Name width** (`clashcontrol/formatting.py`): `_discord_char_width()` caches per character and
+  `best_practice_player_cell()` per `(name, width)`; the layout measures every prefix of every
+  name, ~285k character lookups per cycle before.
+- **Win probability** (`QBwarsim.monte_carlo_war_prediction()`): returns the stored result while
+  `_mc_input_key()` (tags, stars, members' town halls and attacks, leagues, skill factors) is
+  unchanged. Side effect, intended: the unseeded simulation no longer moves the posted win %
+  between cycles. A change to the probability model must call `clear_monte_carlo_memo()` (a restart
+  also clears it).
+- **CWL group image** (`render_cwl_group_image_cached()`): last PNG per highlighted clan in
+  `CACHE.cwl_group_image_cache`, re-rendered when season or standings change.
+
+QBwarsim's process pool is not involved: it starts only at `n_sim >= workers * 2000`, and the bot
+runs 1,000 simulations per war, because starting spawn workers costs more than the work.

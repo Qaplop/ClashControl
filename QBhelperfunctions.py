@@ -37,6 +37,7 @@ from datetime import datetime, timedelta, timezone as _tz
 from typing import List, Dict, Any, Literal, Optional, Tuple, Union, Set, cast, overload
 from collections import defaultdict
 import hashlib
+import json
 from clashcontrol.cache_manager import CACHE
 from clashcontrol.config import CONFIG
 from clashcontrol.formatting import MODE_REGISTRY, DEFAULT_MODE, RAID_MODES  # type: ignore[attr-defined]
@@ -1406,9 +1407,8 @@ async def _cwl_append_prediction(
         from QBwarsim import calculate_win_probability
 
         if comp_mode:
-            # Both calls are independent — run them concurrently to halve wall time.
-            # Each asyncio.to_thread dispatches to the process pool internally,
-            # so the GIL is not a bottleneck here.
+            # Both calls are independent; with an unchanged war both return the stored
+            # Monte Carlo result (QBwarsim memo) without simulating.
             (win_s, lose_s, draw_s, conf_s), (win_b, lose_b, draw_b, conf_b) = (
                 await asyncio.gather(
                     asyncio.to_thread(
@@ -3227,6 +3227,37 @@ def _build_standings_result(
         })
     result.sort(key=lambda r: (r["group_rank"] or 9999))
     return result
+
+
+def render_cwl_group_image_cached(
+    standings: List[Dict[str, Any]],
+    cwl_season: str,
+    highlight_clan_tag: str = "",
+) -> bytes:
+    """
+    Return the CWL group-standings PNG, rendering it only when the standings changed.
+
+    generate_cwl_group_image() depends only on its arguments, and the standings change only
+    when a CWL war result changes, while the cycle and the commands ask for the image far more
+    often. Keeps the last PNG per highlighted clan in CACHE.cwl_group_image_cache.
+
+    Args:
+        standings: Group standings as returned by update_cwl_group_stats().
+        cwl_season: Season string, e.g. "2026-12".
+        highlight_clan_tag: Clan whose row is highlighted.
+    Returns:
+        bytes: PNG image.
+    """
+    fingerprint = hashlib.sha256(
+        json.dumps(standings, sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()
+    key = highlight_clan_tag.upper()
+    hit = CACHE.cwl_group_image_cache.get(key)
+    if hit is not None and hit[0] == cwl_season and hit[1] == fingerprint:
+        return hit[2]
+    png = generate_cwl_group_image(standings, cwl_season, highlight_clan_tag)
+    CACHE.cwl_group_image_cache[key] = (cwl_season, fingerprint, png)
+    return png
 
 
 def generate_cwl_group_image(

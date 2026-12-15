@@ -7,6 +7,14 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-15 (2)  Build 231.
+- Tracker #0164 §10: CWL-ended sweep runs 1 batch of 500 groups per cycle instead of 5 (~4 s ->
+  ~0.8 s CPU per cycle in the first half of a CWL month). A finished group's cwl_ended flag can
+  come up to ~1 h later (redundant league-war lookups meanwhile); standings unaffected.
+- Files: QBhelperfunctions.py, QBcore.py, docs/CLAN_AND_WAR_CYCLE_ARCHITECTURE.md,
+  plans/tracker-0164-update-cycle-profile.md, tests/integration/test_cwl_ended_sweep.py.
+  Full suite: 4224 passed.
+
 2026-12-15 (1)  Build 230.
 - Tracker #0164 §9 (PROD 2026-12-15: the war-notification pass grew to 14-17 s CPU per cycle
   after a day, active_wars 242 -> 27,600; temp_war_objects 289 -> 32,468 payloads, the heap

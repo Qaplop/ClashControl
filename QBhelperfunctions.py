@@ -2920,11 +2920,14 @@ def cwl_group_all_rounds_ended(clan_tags: List[str], ended_wars: Dict[str, int])
 # meaningfully, and the sweep is idempotent either way (Cardinal Rule 12).
 _cwl_ended_sweep_cursor: Tuple[str, str] = ("", "")
 
-# One asyncio.to_thread() hop per batch, this many batches per update cycle (project owner's
-# spec, 2026-08-22). Sequential with an await between batches, NOT concurrent — see
-# sweep_cwl_ended_flags()'s docstring.
+# One asyncio.to_thread() hop per batch, this many batches per update cycle. Sequential with an
+# await between batches, NOT concurrent — see sweep_cwl_ended_flags()'s docstring.
+# One batch: a full rotation over the ~6k unended groups of a CWL month takes ~12 cycles (~1 h)
+# instead of ~12 min, for ~80% less sweep CPU (~4 s per cycle on PROD during the first half of
+# each month). A late flag only costs redundant league-war lookups for that group's clans until
+# it is set; standings are never affected, and /cwlinfo renders set it on their own (tracker #0164).
 CWL_ENDED_SWEEP_BATCH_SIZE = 500
-CWL_ENDED_SWEEP_BATCHES_PER_CYCLE = 5
+CWL_ENDED_SWEEP_BATCHES_PER_CYCLE = 1
 
 
 def _sweep_cwl_ended_batch_sync(after_group_id: str, after_season: str, limit: int) -> Dict[str, Any]:

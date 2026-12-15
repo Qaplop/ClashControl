@@ -354,3 +354,14 @@ async def test_sweep_is_a_no_op_once_everything_is_marked(db, monkeypatch):
     assert first["marked"] == 1
     assert second["marked"] == 0
     assert second["checked"] == 0
+
+
+def test_default_is_one_batch_per_cycle() -> None:
+    """Build 231 (tracker #0164): one 500-group batch per cycle by default."""
+    import inspect
+
+    import QBhelperfunctions as H
+
+    params = inspect.signature(H.sweep_cwl_ended_flags).parameters
+    assert params["batches"].default == H.CWL_ENDED_SWEEP_BATCHES_PER_CYCLE == 1
+    assert params["batch_size"].default == H.CWL_ENDED_SWEEP_BATCH_SIZE == 500

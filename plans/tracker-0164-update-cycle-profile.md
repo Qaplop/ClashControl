@@ -221,3 +221,13 @@ Verify on PROD: `[NOTIFY-TIMING]` active_wars stays near the restart level after
 `[MEM-GAUGES]` temp_war_objects stays ~1k; `[CYCLE-PHASES]` war-notifications < 1 s after 24 h;
 `[HEAP-CENSUS]` live objects and `[GC-AUTO]` pause lengths lower than on 2026-12-15; DM and
 channel reminders still arrive (sent counts in the log comparable).
+
+## 10. Build 231 (approved 2026-12-15): CWL-ended sweep, one batch per cycle
+
+Option (c) of §7: `CWL_ENDED_SWEEP_BATCHES_PER_CYCLE` 5 -> 1. Cuts both parts of the sweep
+(page query and per-group completion queries) by ~80%, ~4 s -> ~0.8 s per cycle during the
+first half of a CWL month. Cost, accepted by the owner: a finished group is flagged up to ~1 h
+after the sweep could have (full rotation ~12 cycles instead of ~2.4), so its clans can do
+redundant league-war lookups for that hour; on day 15 the window-closed marking of all groups
+takes ~1 h instead of ~12 min. Standings are never touched; `/cwlinfo` renders set the flag on
+their own. (a) and (b) not built. Verify in January: `cwl-ended-sweep` in `[CYCLE-PHASES]`.

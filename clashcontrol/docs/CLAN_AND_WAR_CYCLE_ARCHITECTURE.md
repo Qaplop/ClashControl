@@ -230,8 +230,10 @@ next render. The flag suppresses the redundant walks (the point) without freezin
 were not already frozen. This is structural, not incidental; `test_sweep_never_writes_standings`
 pins it down.
 
-**Batching and the rotating cursor.** 5 sequential batches of 500 groups per cycle
-(`CWL_ENDED_SWEEP_BATCHES_PER_CYCLE` / `CWL_ENDED_SWEEP_BATCH_SIZE`), each its own
+**Batching and the rotating cursor.** 1 batch of 500 groups per cycle since Build 231 (was 5:
+~4 s CPU per cycle in the first half of a CWL month for a flag that only saves redundant
+league-war lookups; a full rotation now takes ~1 h)
+(`CWL_ENDED_SWEEP_BATCHES_PER_CYCLE` / `CWL_ENDED_SWEEP_BATCH_SIZE`), each batch its own
 `asyncio.to_thread()` hop (Pitfall 26) with an await between them so the gateway heartbeat
 breathes — deliberately **not** concurrent, which would put several sqlite writers on one file for
 work that is index-seek bound anyway.

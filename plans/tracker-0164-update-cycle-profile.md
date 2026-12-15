@@ -158,3 +158,38 @@ subtract it.
   index `WHERE cwl_ended = 0` for the page query; (b) event-driven completion checks (check a
   group when one of its clans gets a CWL `war_ended` row) so the rotating sweep runs only the
   cheap time test; (c) fewer batches per cycle (delays early marking).
+
+## 8. PROD results Build 228 (40 h) and Build 229 (2026-12-15)
+
+Phase-1 CPU per clan (cpu / clans; note `[PHASE-1-CPU]`'s own `ms/clan` is wall-based), cycles
+with 900-1150 clans: Build 228 21.9 ms (14 Dec), 19.6 ms (15 Dec); Build 229 17.1 ms (15 Dec,
+7 cycles): about -13% at matched load, consistent with the payload change. The CWL-ended sweep
+fell to 0.3-0.7 s after the window closed on 2026-12-15, as expected.
+
+**New, largest cost: `war-notifications` grows with uptime.** Build 228: 0.2 s after the
+restart, 8.6 s after 20 h, 14-17 s CPU per cycle after 26-40 h; Build 229 after its restart:
+0.5 s. `[NOTIFY-TIMING]`: `active_wars` 242 -> 27,600; `get_active_wars` 5-14 s (a worker
+thread, but GIL-bound CPU) plus `war_loop` ~9.6 s (`_process_war_for_notifications()` for
+every war). `active_wars` follows `CACHE.in_war_clan_tags` / `temp_war_objects` (289 -> 32,468
+over the same hours): every in-war clan Phase 1 has fetched since the restart, most of them with
+no subscribed guild and no player that has reminders on. The same retained payloads are the
+heap growth behind the 7-9 s gen-2 GC pauses (#0163: census 2026-12-15 4.5M objects, dicts
++2.47M, lists +1.29M vs the night before).
+Candidate fix: pre-filter to wars that can produce a notification (clan has a channel
+subscription, or a member/opponent is in `_notification_player_index` /
+`_notification_watcher_index`) before building and looping; verify first what
+`_process_war_for_notifications()` needs per war and why the restart count (776) differs so
+much from the 40 h count (does a restart lose real reminders, or does uptime keep stale ones?).
+
+`reposts` phase: 7-9 s wall / 0.1 s CPU per cycle since 2026-12-14 04:xx (waiting, not CPU);
+0.9 s on Build 229. Not yet analysed.
+
+Leaderboards profiles (Build 229, two warm runs, 23.8 s self time, all threads):
+- Text-width measurement ~28%: `text_display_width_float` / `discord_wcwidth` /
+  `unicodedata` per character, 56k calls from `best_practice_player_cell()` -> `width_int()`.
+  Candidate: memoise the width per string (names repeat every cycle).
+- `QBwarsim._run_sim_prebuilt` 17% (10,000 simulation runs per cycle). Candidate: reuse the
+  result while the war's attack state is unchanged.
+- `generate_cwl_group_image()` (matplotlib, 3 renders per cycle) most of the rest. Candidate:
+  skip the render when the group's data is unchanged.
+- `glob` `_iterdir` 116k directory entries per 2 cycles: a directory listing per cycle.

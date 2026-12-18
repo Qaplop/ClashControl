@@ -29,7 +29,7 @@ import logging
 import re
 import discord
 from discord import app_commands
-from typing import List, Dict, Any, Optional, Tuple, Set, Callable, Union, Awaitable
+from typing import List, Dict, Any, Optional, Tuple, Set, Callable, Union, Awaitable, Iterable
 
 from clashcontrol.emojis import BotEmojis
 from clashcontrol.cache_manager import CACHE
@@ -782,6 +782,76 @@ def normalize_family_tag(tag: str) -> Optional[str]:
 from typing import Optional, List, Set
 from discord import app_commands
 
+def _tracked_clan_choice_tags(cache: Any) -> List[str]:
+    """Tracked clans to offer in autocomplete, sorted by name.
+
+    Built from cache.collect_tracked_clan_tags() (subscriptions, member clans and families,
+    guest clans), never by walking clan_name_cache, which holds every clan the bot ever fetched
+    (hundreds of thousands): that walk ran on the event loop at every keystroke.
+
+    Args:
+        cache: The CacheManager (CACHE).
+    Returns:
+        Clan tags with a known name, family tags excluded, sorted by lower-cased name.
+    """
+    named: List[Tuple[str, str]] = []
+    for tag in cache.collect_tracked_clan_tags():
+        if tag in cache.clan_families:
+            continue
+        name = cache.get_clan_name(tag, '') or ''
+        if name:
+            named.append((name.lower(), tag))
+    named.sort()
+    return [tag for _, tag in named]
+
+
+def _search_known_clans_sync(
+    items: List[Tuple[str, Any]], current_lower: str, exclude: Set[str], limit: int
+) -> List[Tuple[str, str]]:
+    """Clans whose "name (tag)" label contains current_lower, from a clan_name_cache snapshot.
+
+    Runs in a worker thread (see _search_known_clans()).
+
+    Args:
+        items: list(CACHE.clan_name_cache.items()), taken on the event loop.
+        current_lower: Lower-cased search text, not empty.
+        exclude: Tags already offered, or families.
+        limit: Maximum number of results.
+    Returns:
+        (tag, name) pairs in snapshot order.
+    """
+    found: List[Tuple[str, str]] = []
+    for tag, data in items:
+        if tag in exclude:
+            continue
+        name = data.get('name', '') if isinstance(data, dict) else ''
+        if name and current_lower in f"{name} ({tag})".lower():
+            found.append((tag, name))
+            if len(found) >= limit:
+                break
+    return found
+
+
+async def _search_known_clans(current_lower: str, exclude: Set[str], limit: int) -> List[Tuple[str, str]]:
+    """Search every clan the bot knows (clan_name_cache, hundreds of thousands) off the event loop.
+
+    The snapshot is one C-level copy; the per-entry matching runs in a thread so the event loop
+    keeps serving interactions meanwhile.
+
+    Args:
+        current_lower: Lower-cased search text, not empty.
+        exclude: Tags already offered, or families.
+        limit: Maximum number of results.
+    Returns:
+        (tag, name) pairs.
+    """
+    from clashcontrol.cache_manager import CACHE
+    if limit <= 0:
+        return []
+    items = list(CACHE.clan_name_cache.items())
+    return await asyncio.to_thread(_search_known_clans_sync, items, current_lower, exclude, limit)
+
+
 async def get_clan_family_autocomplete_choices(
     current: str,
     channel_id: Optional[str] = None,
@@ -860,12 +930,16 @@ async def get_clan_family_autocomplete_choices(
         if not current_lower:
             # No search text: only show guild clans (even if the guild has none yet)
             return choices[:max_choices]
-        # Has search text: extend with non-guild tracked clans/families that match
-        for tag, clan_data in CACHE.clan_name_cache.items():
+        # Has search text: extend with the other tracked clans that match, then any known clan
+        for tag in _tracked_clan_choice_tags(CACHE):
             if len(choices) >= max_choices:
                 break
-            if tag not in guild_tags and tag not in CACHE.clan_families:
-                _add_clan_choice(tag, clan_data.get('name', ''))
+            if tag not in guild_tags:
+                _add_clan_choice(tag, CACHE.get_clan_name(tag, '') or '')
+        for tag, name in await _search_known_clans(
+            current_lower, seen | guild_tags | set(CACHE.clan_families), max_choices - len(choices)
+        ):
+            _add_clan_choice(tag, name)
         for fam_tag, info in CACHE.clan_families.items():
             if len(choices) >= max_choices:
                 break
@@ -893,19 +967,19 @@ async def get_clan_family_autocomplete_choices(
         if mode == "subscribed_only":
             return choices[:max_choices]
     
+    guild_tags_sub: Set[str] = set()
     # Determine which clan tags are eligible for the fallback.
     # In subscribed_first mode with a known guild, restrict to clans/families
     # subscribed in any channel of this guild so cross-server clans are excluded.
     if mode == "subscribed_first" and guild_id and guild_id in CACHE.subscriptions:
-        guild_tags: Set[str] = set()
         for ch_subs in CACHE.subscriptions[guild_id].values():
             for s in ch_subs:
                 t_ = s.get('clan_tag')
                 if t_ and t_ != 'PLAYERREGISTRATION':
-                    guild_tags.add(t_)
-        fallback_clan_tags = guild_tags
+                    guild_tags_sub.add(t_)
+        fallback_clan_tags: Iterable[str] = guild_tags_sub
     else:
-        fallback_clan_tags = set(CACHE.clan_name_cache.keys())
+        fallback_clan_tags = _tracked_clan_choice_tags(CACHE)
 
     # Add remaining tracked clans
     if len(choices) < max_choices:
@@ -913,6 +987,13 @@ async def get_clan_family_autocomplete_choices(
             name = CACHE.get_clan_name(tag, '')
             if name and _add_clan_choice(tag, name):
                 break
+    # Typed text without enough tracked matches: search every known clan, off the event loop
+    # (not in the guild-restricted subscribed_first fallback).
+    if current_lower and len(choices) < max_choices and fallback_clan_tags is not guild_tags_sub:
+        for tag, name in await _search_known_clans(
+            current_lower, seen | set(CACHE.clan_families), max_choices - len(choices)
+        ):
+            _add_clan_choice(tag, name)
     
     # Add families (skip if mode is "clans_only")
     if len(choices) < max_choices and mode != "clans_only":
@@ -3637,14 +3718,16 @@ def get_clan_family_autocomplete_choices_factory(mode: str = "all"):
         
         # Add clans if mode allows
         if mode in ("all", "clans_only"):
-            for tag, clan_data in sorted(CACHE.clan_name_cache.items(), key=lambda x: x[1]["name"].lower()):
-                if tag in CACHE.clan_families:
-                    continue  # Skip families (they have different format)
-                label = f"{clan_data['name']} ({tag})"
+            for tag in _tracked_clan_choice_tags(CACHE):
+                label = f"{CACHE.get_clan_name(tag, '')} ({tag})"
                 if not current_lower or current_lower in label.lower():
                     choices.append(discord.app_commands.Choice(name=label[:100], value=tag))
                 if len(choices) >= 25:
                     break
+            if current_lower and len(choices) < 25:
+                offered = {c.value for c in choices} | set(CACHE.clan_families)
+                for tag, name in await _search_known_clans(current_lower, offered, 25 - len(choices)):
+                    choices.append(discord.app_commands.Choice(name=f"{name} ({tag})"[:100], value=tag))
         
         # Add families if mode allows
         if mode in ("all", "families_only") and len(choices) < 25:

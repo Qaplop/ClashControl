@@ -18,6 +18,7 @@ class _FakeCache:
         self.leaderboard_messages: Dict[str, Dict[str, Any]] = {}
         self._channel_subs: Dict[str, list[Dict[str, Any]]] = {}
         self.guild_guest_clans: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        self.tracked: set[str] = set()
 
         self.persist_clan = AsyncMock()
         self.delete_leaderboard_message = AsyncMock(side_effect=self._delete_leaderboard_message)
@@ -29,6 +30,9 @@ class _FakeCache:
 
     def get_clan_name(self, clan_tag: str, default: str = "Unknown") -> str:
         return self.clan_name_cache.get(clan_tag, {}).get("name", default)
+
+    def collect_tracked_clan_tags(self) -> set[str]:
+        return set(self.tracked)
 
     def get_channel_subscriptions(self, channel_id: str) -> list[Dict[str, Any]]:
         return self._channel_subs.get(channel_id, [])
@@ -97,6 +101,7 @@ async def test_get_clan_family_autocomplete_clans_only_excludes_families(monkeyp
     cache.clan_families = {
         "#FAM0000001": {"name": "Family One", "clans": ["#C1", "#C2"]},
     }
+    cache.tracked = {"#C1", "#C2", "#FAM0000001"}
 
     monkeypatch.setattr(helper, "CACHE", cache)
     import clashcontrol.cache_manager as cm

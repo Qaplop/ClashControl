@@ -1080,8 +1080,51 @@ class CacheManager:
         then checks each clan in O(1).  Changed clans are persisted in bulk DB
         transactions.
         """
-        # --- Step 1: build tracked tag set in one pass ---
-        tracked_tags: set[str] = set()
+        tracked_tags = self.collect_tracked_clan_tags()
+
+        # --- Step 2: update in-memory cache, collect changes ---
+        sub_changed: list[tuple[bool, str]] = []      # (new_status, clan_tag) for bulk DB write
+        track_changed: list[tuple[str, Dict[str, Any]]] = []     # (clan_tag, clan_data) for individual persist
+        for clan_tag, clan_data in self.clan_name_cache.items():
+            if not isinstance(clan_data, dict):  # type: ignore[misc]
+                logging.warning(f"[SUBSCRIPTION-STATUS] Clan {clan_tag} in old format - skipping")
+                continue
+            new_status = clan_tag in tracked_tags
+            old_status = clan_data.get('has_active_subscriptions', False)  # type: ignore[union-attr]
+            if old_status != new_status:
+                clan_data['has_active_subscriptions'] = new_status  # type: ignore[index]
+                sub_changed.append((new_status, clan_tag))
+
+            # Recalculate track_war_updates (one-way ratchet: only upgrade, never downgrade).
+            new_track = self._calculate_track_war_updates(clan_data, new_status)
+            if new_track and not clan_data.get('track_war_updates'):
+                clan_data['track_war_updates'] = True
+                track_changed.append((clan_tag, clan_data))
+
+        # --- Step 3: persist all changes in bulk DB transactions ---
+        if sub_changed:
+            await self.db_manager.bulk_update_clan_subscription_statuses(sub_changed)  # type: ignore[union-attr]
+            logging.info(f"[SUBSCRIPTION-STATUS] Updated {len(sub_changed)} clan subscription statuses")
+        else:
+            logging.debug("[SUBSCRIPTION-STATUS] All clan subscription statuses up-to-date")
+
+        if track_changed:
+            track_tags = [clan_tag for clan_tag, _ in track_changed]
+            await self.db_manager.bulk_update_clan_track_war_updates(track_tags)  # type: ignore[union-attr]
+            logging.info(f"[TRACK-WAR-UPDATES] Updated {len(track_changed)} clan track_war_updates flags")
+
+    def collect_tracked_clan_tags(self) -> Set[str]:
+        """Tags of every tracked clan, derived from the sources of ``has_active_subscriptions``.
+
+        Same rules as _calculate_subscription_status(), for all clans at once. Costs
+        O(subscriptions + guild configs + families), never a walk of clan_name_cache (hundreds of
+        thousands of fetched clans), so it is cheap enough for autocomplete keystrokes.
+
+        Returns:
+            Set of clan tags; also contains tracked family tags and any other subscription tag
+            (e.g. PLAYERREGISTRATION), so callers filter for the clans they want.
+        """
+        tracked_tags: Set[str] = set()
 
         # 1a. Channel subscriptions (direct)
         for guild_data in self.subscriptions.values():
@@ -1114,36 +1157,7 @@ class CacheManager:
         for guest_clans in getattr(self, 'guild_guest_clans', {}).values():
             tracked_tags.update(guest_clans.keys())
 
-        # --- Step 2: update in-memory cache, collect changes ---
-        sub_changed: list[tuple[bool, str]] = []      # (new_status, clan_tag) for bulk DB write
-        track_changed: list[tuple[str, Dict[str, Any]]] = []     # (clan_tag, clan_data) for individual persist
-        for clan_tag, clan_data in self.clan_name_cache.items():
-            if not isinstance(clan_data, dict):  # type: ignore[misc]
-                logging.warning(f"[SUBSCRIPTION-STATUS] Clan {clan_tag} in old format - skipping")
-                continue
-            new_status = clan_tag in tracked_tags
-            old_status = clan_data.get('has_active_subscriptions', False)  # type: ignore[union-attr]
-            if old_status != new_status:
-                clan_data['has_active_subscriptions'] = new_status  # type: ignore[index]
-                sub_changed.append((new_status, clan_tag))
-
-            # Recalculate track_war_updates (one-way ratchet: only upgrade, never downgrade).
-            new_track = self._calculate_track_war_updates(clan_data, new_status)
-            if new_track and not clan_data.get('track_war_updates'):
-                clan_data['track_war_updates'] = True
-                track_changed.append((clan_tag, clan_data))
-
-        # --- Step 3: persist all changes in bulk DB transactions ---
-        if sub_changed:
-            await self.db_manager.bulk_update_clan_subscription_statuses(sub_changed)  # type: ignore[union-attr]
-            logging.info(f"[SUBSCRIPTION-STATUS] Updated {len(sub_changed)} clan subscription statuses")
-        else:
-            logging.debug("[SUBSCRIPTION-STATUS] All clan subscription statuses up-to-date")
-
-        if track_changed:
-            track_tags = [clan_tag for clan_tag, _ in track_changed]
-            await self.db_manager.bulk_update_clan_track_war_updates(track_tags)  # type: ignore[union-attr]
-            logging.info(f"[TRACK-WAR-UPDATES] Updated {len(track_changed)} clan track_war_updates flags")
+        return tracked_tags
 
     def get_clan_name(self, clan_tag: str, default: Optional[str] = "Unknown") -> Optional[str]:
         """

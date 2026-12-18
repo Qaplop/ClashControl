@@ -248,3 +248,22 @@ From the Build 229 leaderboard profiles (§8): text width ~28%, `_run_sim_prebui
 
 Verify on PROD: the leaderboards phase in `[CYCLE-PHASES]` after a day of uptime; in January the
 CWL image render count.
+
+## 12. PROD 2026-12-15..18 (Build 232): leaderboards phase 1 s -> 430 s; Build 233
+
+From 2026-12-16 22:14 every cycle takes ~460-575 s (before: 20-75 s). All of it is the
+leaderboards phase (~430 s wall / ~315 s CPU): the four boards (attack, defense, missedattacks,
+avgstarsbyth) of family `#28D925AF14` (12 clans) run ~6.8 min in parallel, ~75 s CPU each, and
+their content is unchanged almost every cycle. Same in every slow cycle. Coincides with two
+never-seen players joining member clan `#2RLU2QCL2` at 22:14:00; nothing else changed.
+
+Not reproducible on DEV (DB copy of 2026-12-15): the same boards take 0.2 s, also with both
+players in the roster; the cross-clan query `get_player_attack_history_sync()` takes 0.05 s with
+the same index plan either way; ANALYZE ran 18 h before and left the war-table statistics as
+they were. Next: one `PROFILE_LEADERBOARDS=1` cycle on PROD (owner, pending).
+
+Side effect: clan autocomplete walked all ~555k `clan_name_cache` entries on the event loop per
+keystroke; sharing the GIL with the leaderboard threads it stalled the loop up to 11 s. Build 233
+builds the tracked set from its sources (`collect_tracked_clan_tags()`) and runs a typed search
+over all known clans in a worker thread. A skip of unchanged boards is deferred until the
+profile shows whether the time is in loading (which such a skip cannot avoid) or after it.

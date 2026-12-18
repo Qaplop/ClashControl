@@ -7,6 +7,16 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-18 (1)  Build 233.
+- Tracker #0164 §12: clan autocomplete no longer walks clan_name_cache (~555k fetched clans) on
+  the event loop at every keystroke; it stalled the bot up to 11 s on PROD (2026-12-17, a /list
+  interaction expired). Tracked clans come from the new CacheManager.collect_tracked_clan_tags()
+  (also used by update_all_clan_subscription_statuses()), sorted by name; a typed search over all
+  known clans runs in a worker thread, so typing still finds untracked clans by name.
+- Files: clashcontrol/QBdiscocmdshelper.py, clashcontrol/cache_manager.py, QBcore.py,
+  plans/tracker-0164-update-cycle-profile.md; tests test_autocomplete_tracked_clans.py,
+  test_discord_helper_phase7.py, test_discord_helper_phase10.py. Full suite: 4258 passed.
+
 2026-12-15 (3)  Build 232.
 - Tracker #0164 §11, leaderboard pass (PROD profile: ~28% text width, ~17% win-probability
   simulation, CWL image render): player-name width is cached per character and per finished

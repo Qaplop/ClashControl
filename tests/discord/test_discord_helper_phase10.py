@@ -14,6 +14,13 @@ class _FakeCache:
         self.user_accounts: Dict[str, Dict[str, Any]] = {}
         self.clan_name_cache: Dict[str, Dict[str, str]] = {}
         self.clan_families: Dict[str, Dict[str, Any]] = {}
+        self.tracked: set[str] = set()
+
+    def collect_tracked_clan_tags(self) -> set[str]:
+        return set(self.tracked)
+
+    def get_clan_name(self, clan_tag: str, default: str = "Unknown") -> str:
+        return self.clan_name_cache.get(clan_tag, {}).get("name", default)
 
     async def set_leaderboard_message(self, key: str, entry: Dict[str, Any]) -> None:
         self.leaderboard_messages[key] = entry
@@ -185,6 +192,7 @@ async def test_get_clan_family_autocomplete_choices_factory_modes(monkeypatch: p
     fake_cache.clan_families = {
         "#FAM0000001": {"name": "Family One", "clans": ["#C1"]}
     }
+    fake_cache.tracked = {"#C1", "#FAM0000001"}
     monkeypatch.setattr(helper, "CACHE", fake_cache)
 
     handler_clans = helper.get_clan_family_autocomplete_choices_factory(mode="clans_only")

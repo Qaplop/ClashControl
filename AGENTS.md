@@ -316,3 +316,4 @@ Numbers are the [cookbook](clashcontrol/docs/COPILOT_PITFALLS_COOKBOOK.md)'s (it
 - **79** FTS5 depends on the interpreter's SQLite → probe at startup, keep the index fail-soft.
 - **81** Deleting a tracked message: `NotFound` is fine; any other error skips the follow-up step.
 - **82, 83** Don't trust a stored `source` marker written by several paths; don't overload one column with two facts.
+- **84** An index with wrong planner statistics wins once an IN list grows → `+col` in lookups; check plans at PROD sizes.

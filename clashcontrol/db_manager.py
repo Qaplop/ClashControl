@@ -1861,6 +1861,8 @@ class WarHistoryDB:
         # Partial index on missed-attack rows (attack_order = 0). Used by
         # get_global_db_statistics_sync() to compute attacks_count cheaply:
         #   total_rows - COUNT(WHERE attack_order = 0)  →  no full-table scan.
+        # Lookup queries write "+attack_order = 0" so the planner never picks it for them
+        # (see get_player_attack_history_sync()).
         await self._create_index_if_missing(
             "", "idx_wa_zero_attacks", "war_attacks",
             "CREATE INDEX IF NOT EXISTS idx_wa_zero_attacks ON war_attacks(attack_order) WHERE attack_order = 0",
@@ -8738,7 +8740,7 @@ class WarHistoryDB:
                            missed_attacks, max_attacks, defensive_stars, times_defended
                     FROM wa
                     WHERE clan_tag = ?{date_clause}
-                      AND attack_order = 0
+                      AND +attack_order = 0
                     ORDER BY date DESC
                 """, params)
                 for row in cursor2.fetchall():
@@ -8865,7 +8867,12 @@ class WarHistoryDB:
                             "Total_Dest_Pct": float(row["total_destruction"] or 0.0),
                         })
 
-                    # Include players with 0 attacks (attack_order == 0 = missed all)
+                    # Include players with 0 attacks (attack_order == 0 = missed all).
+                    # "+attack_order" keeps the planner off idx_wa_zero_attacks: its statistics
+                    # claim ~1,000 rows per value where every one of its ~24M rows has value 0, so
+                    # from ~128 player tags on SQLite walked that whole index (~100 s per call on
+                    # PROD) instead of seeking idx_wa_player_tag_date. The index is only for the
+                    # COUNT in get_global_db_statistics_sync(); lookups must never use it.
                     cursor2 = conn.execute(f"""
                         WITH wa AS (
                             SELECT {wa_cols} FROM main.war_attacks
@@ -8877,7 +8884,7 @@ class WarHistoryDB:
                                missed_attacks, max_attacks, defensive_stars, times_defended
                         FROM wa
                         WHERE player_tag IN ({placeholders}){date_clause}
-                          AND attack_order = 0
+                          AND +attack_order = 0
                         ORDER BY date DESC
                     """, params)
                     for row in cursor2.fetchall():
@@ -9543,7 +9550,7 @@ class WarHistoryDB:
                         ON wa.war_id   = ws_a.war_id
                        AND wa.clan_tag = ws_a.clan_tag
                     WHERE wa.player_tag = ?
-                      AND wa.attack_order = 0
+                      AND +wa.attack_order = 0
                     ORDER BY wa.date DESC, wa.war_id DESC
                     LIMIT ?
                 """, (tag_with_hash, limit)).fetchall()

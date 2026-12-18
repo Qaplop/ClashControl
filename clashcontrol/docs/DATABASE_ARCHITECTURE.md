@@ -1104,6 +1104,10 @@ re-check) rather than trusting them long-term.
    statistics age: `log_war_stats_staleness()` logs `[DB-MAINT] War-table statistics OK/stale`
    every night and warns at `WAR_STATS_STALE_RATIO` (1.5x); then run a cold ANALYZE of those two
    tables on its own connection. Re-measure ANALYZE cold after any SQLite version change.
+   ANALYZE runs with `PRAGMA analysis_limit=1000`, so an index whose rows all share one value
+   (the partial `idx_wa_zero_attacks`) is recorded as ~1,000 rows per value whatever its size.
+   Lookups on `war_attacks` therefore write `+attack_order = 0`, and only the COUNT in
+   `get_global_db_statistics_sync()` uses that index (Pitfall 84).
 
 The hot→history migration is rolling: `main` keeps about `CONFIG.history_retention_days` (75)
 days, and each night moves the next days due within a time budget (`_history_cutoff()`).

@@ -7,6 +7,18 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-18 (2)  Build 234.
+- Tracker #0164 §13: cause of the ~480 s update cycles since 2026-12-16 22:14 found and fixed.
+  get_player_attack_history_sync()'s zero-attack query switched from idx_wa_player_tag_date to a
+  walk of the whole partial index idx_wa_zero_attacks once the player list reached 128 tags (its
+  ANALYZE statistics say ~1,000 rows; it has ~24M). Family #28D925AF14's roster grew past that
+  (now 143): ~100 s per call, four boards per cycle. Reproduced on the 2026-12-18 PROD copy
+  (127 tags 0.00 s, 128 tags 276 s). The lookups now write "+attack_order = 0" (also the clan and
+  player-history zero-attack queries); same rows, 0.00 s at 143 tags.
+- Files: clashcontrol/db_manager.py, QBcore.py, AGENTS.md, docs/DATABASE_ARCHITECTURE.md,
+  docs/COPILOT_PITFALLS_COOKBOOK.md (Pitfall 84), plans/tracker-0164-update-cycle-profile.md;
+  tests test_db_zero_attack_index_plan.py. Full suite: 4265 passed.
+
 2026-12-18 (1)  Build 233.
 - Tracker #0164 §12: clan autocomplete no longer walks clan_name_cache (~555k fetched clans) on
   the event loop at every keystroke; it stalled the bot up to 11 s on PROD (2026-12-17, a /list

@@ -94,6 +94,7 @@ its playbook-only entries became Pitfalls 70-83 here, and a duplicate "38" becam
 - **81** deleting a tracked Discord message: NotFound is fine, anything else must skip the follow-up
 - **82** deciding "genuine row or bot placeholder" from a static `source` marker
 - **83** two logically different facts overloaded into one column
+- **84** an index whose planner statistics are wrong gets chosen once a query grows (`+col` keeps it out)
 
 ---
 
@@ -3338,3 +3339,26 @@ Deciding "is this row genuine vs. a bot-written placeholder" from a static `sour
 *(Until 2026-12-13 this was item 25 of the playbook's short pitfall list.)*
 
 Conflating two logically-different facts about the same entity into ONE column just to avoid a second table/column → the two facts WILL eventually need to change independently, and whichever write path updates one will silently corrupt the other the moment that happens. Confirmed live-testing incident (2026-08-16, cross-guild shared CWL clans, project owner's spec, verbatim: "Confirmation status and assignment status should be treated completely separate. the one has a totally different meaning logically than the other!"): `cwl_shared_clan_players.status='confirmed'` was deliberately overloaded to mean BOTH "the player genuinely responded yes" AND "the player is placed in this clan's column" (a shared clan has no separate assignments table) — so every auto-assign/drag-and-drop placement had to force `status='confirmed'` just to achieve placement, permanently destroying whatever the player's real response actually was. Fixed by splitting into two real, independent columns (`status` vs. `assigned`) with two SEPARATE write methods, each one's SQL `UPDATE` clause structurally incapable of touching the other's column — not just "remember not to," but "cannot by construction." When a table comment says something like "no separate X needed, column Y already means both" for two things that could plausibly diverge, that's the tell to add the second column instead, even if it's more schema than seems necessary right now.
+
+## Pitfall 84: an index whose planner statistics are wrong gets chosen once a query grows
+
+`idx_wa_zero_attacks` is a partial index (`WHERE attack_order = 0`) over ~24M rows that all have
+the same value. The nightly ANALYZE runs with `PRAGMA analysis_limit=1000`, which stops after
+~1,000 index rows and records "1001 rows per value" for it. The planner therefore believed
+`attack_order = 0` matches ~1,000 rows. `get_player_attack_history_sync()`'s zero-attack query
+(`player_tag IN (...) AND date range AND attack_order = 0`) seeks `idx_wa_player_tag_date` at
+~20 rows per tag; from 128 tags on, that estimate exceeded 1,000 and SQLite switched to walking
+the whole partial index. On PROD (tracker #0164, 2026-12-16) a clan family's roster crossed 128
+when two players joined: each call took ~100 s, four per cycle, and every update cycle went from
+~40 s to ~480 s. Nothing in the logs or in cProfile named it (SQLite runs with the GIL released;
+the time is invisible to the profiler), and a DB copy from before the roster change was fast.
+
+Rules:
+- An index created for one query (here a COUNT) must not be usable by lookups that filter on the
+  same column: write `+col = value` in those lookups (the unary `+` keeps the condition and stops
+  the planner from using an index on that column).
+- A query whose IN list grows with live data (rosters, families) can change plan at a size you
+  never tested. Check `EXPLAIN QUERY PLAN` at the sizes PROD can reach, with PROD's
+  `sqlite_stat1` rows (`tests/unit/test_db_zero_attack_index_plan.py` shows how).
+- When one query is slow on PROD and fast on DEV, compare the plan on a fresh PROD copy before
+  anything else.

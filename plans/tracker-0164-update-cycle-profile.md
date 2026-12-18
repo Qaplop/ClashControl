@@ -267,3 +267,21 @@ keystroke; sharing the GIL with the leaderboard threads it stalled the loop up t
 builds the tracked set from its sources (`collect_tracked_clan_tags()`) and runs a typed search
 over all known clans in a worker thread. A skip of unchanged boards is deferred until the
 profile shows whether the time is in loading (which such a skip cannot avoid) or after it.
+
+## 13. Cause found (2026-12-18, fresh PROD copy): zero-attack query plan flip; Build 234
+
+The PROD `PROFILE_LEADERBOARDS` cycle (18:24, Build 232) showed only ~30 s of Python work in a
+434 s phase; the time sat under `_load_history_rows()` with `get_player_attack_history_sync()`
+at 0.00 s cumulative, i.e. inside SQLite. On the 2026-12-18 copy the family board took 274 s,
+all in one `execute`: the method's second query (`attack_order = 0`, players who missed every
+attack). Its plan flips at 128 player tags from `idx_wa_player_tag_date` to the partial index
+`idx_wa_zero_attacks`, whose statistics (`7621864 1001` main, `16526612 1001` history, an
+artefact of `analysis_limit=1000`) claim ~1,000 rows per value. Measured: 127 tags 0.00 s,
+128 tags 276 s. The family roster is 143 now (98 in the 2026-12-15 copy); the two players who
+joined at 22:14:00 on 2026-12-16 took it across 128.
+
+Fix (Build 234): `+attack_order = 0` in the three lookups (player cross-clan, clan, player war
+history); the index stays for the COUNT in `get_global_db_statistics_sync()`. Regression test
+loads PROD's `sqlite_stat1` rows and checks the plans at 1/127/128/143/400 tags (fails at 128
+without the fix). Pitfall 84 records the rule. Verify on PROD: leaderboards phase back to ~1-5 s,
+cycles back to ~40 s.

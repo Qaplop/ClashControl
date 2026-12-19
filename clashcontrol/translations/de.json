@@ -440,6 +440,7 @@
       "startup_in_progress": "⏳ Der Bot startet noch. Bitte versuche es in wenigen Sekunden erneut.",
       "maintenance_mode_active": "🔧 Der Bot befindet sich derzeit im Wartungsmodus. Der normale Betrieb wird in Kürze wieder aufgenommen.",
       "db_maintenance_active": "🔧 Die Datenbankoptimierung läuft gerade. Der Bot wird in wenigen Minuten den normalen Betrieb wieder aufnehmen — bitte versuche es gleich nochmal.",
+      "nightly_maintenance_running": "⚠️ Die nächtliche Wartung läuft bereits. Sie wurde nicht ein zweites Mal gestartet.",
       "could_not_fetch_channel": "❌ Kanal konnte nicht abgerufen werden: {error}",
       "could_not_fetch_message": "❌ Nachricht konnte nicht abgerufen werden: {error}",
       "error_analyzing_message": "❌ Fehler beim Analysieren der Nachricht: {error}",

@@ -285,3 +285,38 @@ history); the index stays for the COUNT in `get_global_db_statistics_sync()`. Re
 loads PROD's `sqlite_stat1` rows and checks the plans at 1/127/128/143/400 tags (fails at 128
 without the fix). Pitfall 84 records the rule. Verify on PROD: leaderboards phase back to ~1-5 s,
 cycles back to ~40 s.
+
+Result on PROD (Build 234, 2026-12-18 19:38): cycles 68 s cold, then 21 s; leaderboards 4-13 s.
+
+## 14. Build 235 (approved 2026-12-19): update cycles keep running during the history migration
+
+PROD night of 2026-12-19: nightly maintenance 44m53s, of which the hot->history migration took
+40 min (day 2026-10-04: 2.26M rows at 938 rows/s) and the weekly `history.war_attacks` recount
+3 min. The whole routine held `db_maintenance_idle_event`, so no update cycle ran from 04:03 to
+04:48; the first cycle after it took 158 s (5,645 clans due for their 22 h check, median 651).
+The doubled days are the CWL weeks (3rd-8th of each month, ~2.1M rows/day against ~1M; counted
+in the DEV copy), so this recurs each month for ~6 nights, ~75 days after the CWL week.
+
+The gate covered the whole routine because the routine used to be only the archive move plus
+the EXCLUSIVE-lock DB step. The migration holds no exclusive lock and doesn't block commands.
+
+Changes (this relocates the migration's cost next to the cycles; it doesn't shrink it):
+- `run_nightly_maintenance_routine()` owns the gates. `db_maintenance_idle_event` (cycle gate)
+  is held for the archive move (cycle prescan lists the archive) and for Steps 1-3, which first
+  wait for a running cycle to end (`cycle_idle_event`). Migration, purges, statistics refresh
+  and GC sweep run alongside cycles. The callers no longer clear/set it themselves.
+- New `QBcore.nightly_routine_idle_event`, held for the whole routine. `do_maintenance_shutdown()`
+  waits for it, so Maintenance Start, a deferred shutdown at cycle end and the RSS restart never
+  close the DB mid-migration. /admin Execute Nightly Maintenance refuses while it is held.
+- Migration batches 20,000 -> 2,000 rows: at ~940 rows/s a 20,000-row transaction holds the write
+  lock ~21 s, past the sync pool's 5 s `busy_timeout`, so the cycle's war writes would fail with
+  "database is locked". ~2 s per transaction stays under it.
+- The per-batch boundary probe (`ORDER BY id LIMIT 1 OFFSET n`) sorts the whole remaining day
+  each batch (0.1 s on DEV for a 2M-row day, ~1 s on the NAS); at 2,000-row batches that would
+  add ~18 min a night. Boundaries are now computed once per day and table (one sorted pass,
+  every n-th id), then each batch deletes up to the next boundary.
+- The routine no longer overwrites `current_cycle_phase`; the stall sampler appends
+  `+nightly-maintenance` while the routine runs.
+
+Verify on PROD: `[CYCLE-START]` lines between `[NIGHTLY-MAINTENANCE] START` and `END`; no
+"database is locked"; the cycle gate logged only around `[DB-MAINT]`; migration rate.

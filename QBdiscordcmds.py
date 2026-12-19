@@ -1262,6 +1262,13 @@ async def do_maintenance_shutdown() -> None:
     # returns immediately when shutdown_initiated is True), so `kill PID` after entering
     # maintenance mode would be silently ignored and the process would never exit.
 
+    # Never close the DB in the middle of the nightly routine (history migration, VACUUM):
+    # update cycles run alongside most of it, so a cycle-end or RSS-restart shutdown can land
+    # inside it.
+    if not QBcore.nightly_routine_idle_event.is_set():
+        logging.info("[MAINTENANCE] Waiting for the nightly maintenance routine to finish before closing resources...")
+        await QBcore.nightly_routine_idle_event.wait()
+
     # Shut down Monte Carlo worker pool (ephemeral per-call — this is a no-op,
     # kept for API compatibility with async_cleanup).
     try:
@@ -1405,10 +1412,9 @@ async def admin(
             )
             return
 
-        # No cycle running — if DB optimization/nightly maintenance is active,
-        # wait for it to finish before closing DB resources for maintenance mode.
-        # This prevents closing the DB while VACUUM/REINDEX is in progress.
-        if not QBcore.db_maintenance_idle_event.is_set():
+        # No cycle running — if the nightly maintenance routine is active (migration,
+        # VACUUM/REINDEX), wait for it to finish before closing DB resources.
+        if not QBcore.nightly_routine_idle_event.is_set():
             logging.info("[MAINTENANCE] Waiting for active DB maintenance to finish before shutdown...")
             await interaction.edit_original_response(
                 content=(
@@ -1417,7 +1423,7 @@ async def admin(
                     "Waiting for it to finish before closing resources safely..."
                 )
             )
-            await QBcore.db_maintenance_idle_event.wait()
+            await QBcore.nightly_routine_idle_event.wait()
 
         await do_maintenance_shutdown()
 
@@ -2713,6 +2719,19 @@ async def admin(
             )
             return
 
+        # Update cycles now run during most of the routine, so "no cycle running" no longer
+        # means "no routine running": refuse a second, overlapping run.
+        if not QBcore.nightly_routine_idle_event.is_set():
+            await interaction.followup.send(
+                t(
+                    'commands.errors.nightly_maintenance_running',
+                    user_id=str(interaction.user.id),
+                    guild_id=interaction.guild.id if interaction.guild else None,
+                ),
+                ephemeral=True,
+            )
+            return
+
         # If a cycle is currently running, defer until after it finishes
         if not QBcore.cycle_idle_event.is_set():
             if QBcore.optimize_db_pending:
@@ -2740,7 +2759,6 @@ async def admin(
         _db_mgr = CACHE.db_manager
 
         async def _run_optimize_and_reply() -> None:
-            QBcore.db_maintenance_idle_event.clear()
             try:
                 # Deliberately identical to the scheduled 03:00 UTC run — same due-check,
                 # same budgets, same steps. /admin is "do tonight's maintenance now".
@@ -2765,8 +2783,6 @@ async def admin(
                     )
                 except Exception:
                     pass
-            finally:
-                QBcore.db_maintenance_idle_event.set()
 
         QBcore.spawn_tracked("admin-optimize-db", _run_optimize_and_reply())
         return

@@ -279,9 +279,19 @@ class StallSampler:
 
 
 def _default_phase() -> str:
+    """The running cycle phase, plus ``+nightly-maintenance`` while the nightly routine runs
+    (it overlaps update cycles, so it cannot own the phase label itself).
+
+    Returns:
+        The phase label, or ``"unknown"`` if QBcore cannot be read.
+    """
     try:
         import QBcore
-        return str(getattr(QBcore, "current_cycle_phase", "unknown"))
+        phase = str(getattr(QBcore, "current_cycle_phase", "unknown"))
+        routine_idle = getattr(QBcore, "nightly_routine_idle_event", None)
+        if routine_idle is not None and not routine_idle.is_set():
+            phase += "+nightly-maintenance"
+        return phase
     except Exception:
         return "unknown"
 

@@ -1110,7 +1110,22 @@ re-check) rather than trusting them long-term.
    `get_global_db_statistics_sync()` uses that index (Pitfall 84).
 
 The hot→history migration is rolling: `main` keeps about `CONFIG.history_retention_days` (75)
-days, and each night moves the next days due within a time budget (`_history_cutoff()`).
+days, and each night moves the next days due within a time budget (`_history_cutoff()`). A CWL
+week day (3rd-8th of a month) holds ~2.1M `war_attacks` rows against ~1M on other days, so the
+nights that move them (~75 days later) take ~40 min on PROD instead of ~10-15.
+
+**Update cycles keep running during the routine.** `run_nightly_maintenance_routine()` holds the
+cycle gate (`QBcore.db_maintenance_idle_event`) only for the archive file move and for Steps 1-3,
+and before each it waits for a running cycle to end. The migration, purges, statistics refresh
+and GC sweep overlap cycles. Two consequences:
+
+- **Migration transactions stay short.** The cycle's sync-pool writers give up after a 5 s
+  `busy_timeout`, so `_MIGRATION_BATCH_ROWS` is 2,000 (~2 s per transaction at PROD's ~940
+  rows/s). Batch boundaries come from one sorted pass per day and table; a per-batch
+  `ORDER BY id ... OFFSET` probe would sort the whole remaining day every batch.
+- **"The routine is running" is `QBcore.nightly_routine_idle_event`**, held for the whole
+  routine. `do_maintenance_shutdown()` waits for it, so no shutdown path closes the DB
+  mid-migration, and /admin Execute Nightly Maintenance refuses a second run while it is held.
 
 How each of these came about (incidents, measurements, superseded designs):
 [clashcontrol/docs/history/DATABASE_ARCHITECTURE_HISTORY.md](history/DATABASE_ARCHITECTURE_HISTORY.md).

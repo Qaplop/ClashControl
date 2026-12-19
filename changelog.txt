@@ -7,6 +7,20 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-19 (1)  Build 235.
+- Tracker #0164 §14: update cycles keep running during the nightly history migration. On PROD
+  the routine held the cycle gate for all of its 45 min (40 min migrating a 2.26M-row CWL-week
+  day), so no cycle ran 04:03-04:48 and the next one took 158 s. The gate is now held only for
+  the archive move and the EXCLUSIVE-lock DB step (after a running cycle ends); the new
+  QBcore.nightly_routine_idle_event marks the whole routine, do_maintenance_shutdown() waits for
+  it, and /admin Execute Nightly Maintenance refuses a second run (new key
+  commands.errors.nightly_maintenance_running). Migration transactions 20,000 -> 2,000 rows (~2 s,
+  under the pool's 5 s busy_timeout), batch boundaries computed once per day instead of a sorting
+  OFFSET probe per batch. The stall sampler labels the routine as +nightly-maintenance.
+  Files: ClashControl.py, QBcore.py, QBdiscordcmds.py, clashcontrol/db_manager.py,
+  clashcontrol/loop_diagnostics.py, translations (5), DATABASE_ARCHITECTURE.md,
+  tests/unit/test_nightly_routine_cycle_gate.py. Full suite: 4273 passed.
+
 2026-12-18 (2)  Build 234.
 - Tracker #0164 §13: cause of the ~480 s update cycles since 2026-12-16 22:14 found and fixed.
   get_player_attack_history_sync()'s zero-attack query switched from idx_wa_player_tag_date to a

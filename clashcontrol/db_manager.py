@@ -13459,11 +13459,16 @@ class WarHistoryDB:
         return cutoff.isoformat(), cutoff.strftime("%Y-%m")
 
     # Batches between periodic mid-migration WAL checkpoints (see
-    # _migrate_date_window_batched). 20 batches * 20000 rows/batch = 400K rows
+    # _migrate_date_window_batched). 200 batches * 2000 rows/batch = 400K rows
     # of slack between checkpoints — bounds WAL growth to a small, safe amount
     # even across a multi-hour migration, without checkpointing so often that
     # it reintroduces per-batch random-I/O stalls.
-    _MIGRATION_CHECKPOINT_INTERVAL_BATCHES = 20
+    _MIGRATION_CHECKPOINT_INTERVAL_BATCHES = 200
+
+    # Rows per migration transaction. Update cycles run alongside the migration, and their
+    # sync-pool writers give up after a 5 s busy_timeout; on PROD the migration moves ~940
+    # rows/s, so 2,000 rows hold the write lock ~2 s.
+    _MIGRATION_BATCH_ROWS = 2000
 
     async def _explicit_column_list(self, table: str) -> str:
         """Comma-joined column names for `table`, read from `main`'s own schema via
@@ -13535,8 +13540,8 @@ class WarHistoryDB:
         2. **Keyset id bound, not ``id IN (?,?,...)``.** The old form bound up to
            ``batch_size`` parameters and did that many rowid seeks per statement. It
            also put a hard ceiling on batch size: SQLite's bound-parameter limit is
-           32766. This uses the ``_bulk_move_chunk()`` shape — one ``OFFSET`` probe for
-           the batch's upper id, then two range statements — so batch size is limited
+           32766. This takes every batch's upper id from one sorted pass over the
+           window, then runs two range statements per batch — so batch size is limited
            only by how long a transaction should hold the write lock.
 
         3. **Row budget.** Lets the caller stop mid-window on a bounded amount of work
@@ -13567,6 +13572,18 @@ class WarHistoryDB:
         columns = await self._explicit_column_list(table)
         total_moved = 0
         batches_since_checkpoint = 0
+        # Upper id bound of every batch, computed once for the window: every batch_size-th id
+        # in id order. A per-batch "ORDER BY id LIMIT 1 OFFSET n" probe sorts the whole
+        # remaining window each time (~1 s per batch for a 2M-row CWL day on PROD). A day this
+        # old gets no new rows; anything past the last boundary goes in the final, unbounded
+        # batch.
+        cur = await self._conn.execute(
+            f"SELECT id FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn "
+            f"FROM main.{table} WHERE date >= ? AND date < ?) WHERE rn % ? = 0 ORDER BY id",
+            (window_start, window_end, max(1, batch_size)),
+        )
+        boundaries: List[int] = [row["id"] for row in await cur.fetchall()]
+        boundaries.reverse()  # pop() from the end yields them in ascending order
         while True:
             _out_of_time = deadline is not None and _monotonic() >= deadline
             _out_of_rows = row_budget is not None and total_moved >= row_budget
@@ -13575,15 +13592,9 @@ class WarHistoryDB:
                 # tripped — see _window_has_rows() for why the difference matters.
                 return total_moved, not await self._window_has_rows(table, window_start, window_end)
 
-            # Upper id bound for this batch. OFFSET probe rather than collecting ids:
-            # keeps the following statements as index range scans with 3 bound params.
-            cur = await self._conn.execute(
-                f"SELECT id FROM main.{table} WHERE date >= ? AND date < ? "
-                f"ORDER BY id LIMIT 1 OFFSET ?",
-                (window_start, window_end, max(0, batch_size - 1)),
-            )
-            boundary_row = await cur.fetchone()
-            boundary_id: Optional[int] = boundary_row["id"] if boundary_row else None
+            # Upper id bound for this batch; keeps the statements below index range scans
+            # with 3 bound params.
+            boundary_id: Optional[int] = boundaries.pop() if boundaries else None
 
             await self._write_lock.acquire()
             try:
@@ -13639,10 +13650,9 @@ class WarHistoryDB:
                 except Exception as _ckpt_ex:
                     logging.warning(f"[HIST-MIGRATE] Periodic mid-migration checkpoint failed: {_ckpt_ex}")
 
-            # boundary_id None means this batch took the whole remaining window.
-            # moved == 0 means the window is empty (or every row was an INSERT OR IGNORE
-            # duplicate already deleted) — either way there is nothing left to do here.
-            if boundary_id is None or moved == 0:
+            # boundary_id None means this batch took the whole remaining window. A batch that
+            # moved nothing (its rows were gone already) just moves on to the next boundary.
+            if boundary_id is None:
                 return total_moved, True
 
     async def _migrate_cwl_table_by_season(
@@ -13786,7 +13796,7 @@ class WarHistoryDB:
 
     async def run_history_migration(
         self,
-        batch_size: int = 20000,
+        batch_size: int = _MIGRATION_BATCH_ROWS,
         checkpoint_every_batches: Optional[int] = None,
         time_budget_seconds: Optional[float] = None,
         row_budget: Optional[int] = None,
@@ -13820,9 +13830,8 @@ class WarHistoryDB:
         indexes) still take the hard block.
 
         Args:
-            batch_size: rows per transaction. 20000 targets ~1-2s per commit; the old
-                5000 was forced by the ``id IN (...)`` form's 32766-parameter ceiling,
-                which ``_migrate_date_window_batched()`` no longer has.
+            batch_size: rows per transaction; see ``_MIGRATION_BATCH_ROWS`` for why it is
+                small (update cycles write alongside the migration).
             checkpoint_every_batches: override for ``_MIGRATION_CHECKPOINT_INTERVAL_BATCHES``.
             time_budget_seconds: secondary hard stop.
             row_budget: primary bound - stop once this many rows have moved.

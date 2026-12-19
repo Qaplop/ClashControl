@@ -440,6 +440,7 @@
       "startup_in_progress": "⏳ The bot is still starting up. Please try again in a few seconds.",
       "maintenance_mode_active": "🔧 The bot is currently in maintenance mode. Normal operation will resume shortly.",
       "db_maintenance_active": "🔧 Database optimization is in progress. The bot will resume normal operations shortly — please try again in a few minutes.",
+      "nightly_maintenance_running": "⚠️ Nightly maintenance is already running. It was not started a second time.",
       "could_not_fetch_channel": "❌ Could not fetch channel: {error}",
       "could_not_fetch_message": "❌ Could not fetch message: {error}",
       "error_analyzing_message": "❌ Error analyzing message: {error}",

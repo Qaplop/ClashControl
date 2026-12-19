@@ -2622,6 +2622,23 @@ async def _warm_global_db_stats_cache(force_refresh: bool = False) -> None:
         logging.warning(f"[DB-STATS-WARM] Failed to warm global DB statistics cache: {_exc}")
 
 
+async def _hold_update_cycles(step: str) -> None:
+    """Keep the next update cycle from starting, then wait for a running one to finish.
+
+    periodic_main() checks db_maintenance_idle_event and clears cycle_idle_event with no
+    await in between, so once this returns no cycle is running or can start until the
+    caller sets db_maintenance_idle_event again.
+
+    Args:
+        step: Name of the maintenance step that needs the cycles stopped, for the log.
+    """
+    QBcore.db_maintenance_idle_event.clear()
+    if not QBcore.cycle_idle_event.is_set():
+        logging.info(f"[NIGHTLY-MAINTENANCE] Waiting for the running update cycle to end before the {step}...")
+        await QBcore.cycle_idle_event.wait()
+        logging.info(f"[NIGHTLY-MAINTENANCE] Update cycle ended — starting the {step}.")
+
+
 async def run_nightly_maintenance_routine(db_mgr: Any, run_migration: bool, skip_db_maintenance: bool = False) -> str:
     """
     Full nightly maintenance routine: Step 0 (archive file move) + Step 0.5
@@ -2657,12 +2674,17 @@ async def run_nightly_maintenance_routine(db_mgr: Any, run_migration: bool, skip
     """
     logging.info("[NIGHTLY-MAINTENANCE] START")
     _maint_t0 = time.monotonic()
-    _prev_phase = QBcore.current_cycle_phase
-    QBcore.current_cycle_phase = "nightly-maintenance"
+    # Two gates (see QBcore): nightly_routine_idle_event is held for the whole routine, so
+    # nothing closes the DB mid-run; db_maintenance_idle_event holds back update cycles only
+    # for the archive move (the cycle's prescan lists the archive) and for Steps 1-3 (EXCLUSIVE
+    # lock). Everything else runs alongside the cycles.
+    QBcore.nightly_routine_idle_event.clear()
     try:
+        await _hold_update_cycles("archive move")
         # Step 0: move old archive files to archive_old/ — no DB operations,
         # no user-interaction blocking.
         await asyncio.to_thread(_archive_move_nightly)
+        QBcore.db_maintenance_idle_event.set()
         # Step 0.5 (when due): migrate data older than the hot retention
         # window (current + previous calendar month) to the history DB,
         # before the VACUUM/REINDEX pass below so the freed space from the
@@ -2672,7 +2694,8 @@ async def run_nightly_maintenance_routine(db_mgr: Any, run_migration: bool, skip
         # and a time budget (secondary hard stop). A bounded run reports PARTIAL and persists
         # the cutoff it reached, so the next night resumes from there. Since 2026-09-01 this
         # step no longer blocks Discord commands at all — run_history_migration() sets
-        # QBcore.db_migration_active, not db_maintenance_mode.
+        # QBcore.db_migration_active, not db_maintenance_mode. Update cycles run alongside it
+        # (small transactions, see WarHistoryDB._MIGRATION_BATCH_ROWS).
         if run_migration:
             await db_mgr.run_history_migration(
                 time_budget_seconds=CONFIG.history_migration_time_budget_minutes * 60,
@@ -2717,7 +2740,11 @@ async def run_nightly_maintenance_routine(db_mgr: Any, run_migration: bool, skip
         else:
             # Steps 1-3: WAL checkpoint → REINDEX/VACUUM → ANALYZE (blocks
             # Discord commands internally via db_maintenance_mode).
-            _result = await db_mgr.nightly_db_maintenance()
+            await _hold_update_cycles("DB maintenance")
+            try:
+                _result = await db_mgr.nightly_db_maintenance()
+            finally:
+                QBcore.db_maintenance_idle_event.set()
             # Step 4: refresh the /status global-DB-statistics cache now that
             # maintenance is fully done, so it reflects post-VACUUM/ANALYZE state
             # and stays warm for the full 25h TTL until the next nightly run.
@@ -2811,7 +2838,8 @@ async def run_nightly_maintenance_routine(db_mgr: Any, run_migration: bool, skip
 
         return _result
     finally:
-        QBcore.current_cycle_phase = _prev_phase
+        QBcore.db_maintenance_idle_event.set()
+        QBcore.nightly_routine_idle_event.set()
         _elapsed = time.monotonic() - _maint_t0
         QBcore.nightly_maintenance_durations.append(_elapsed)
         logging.info(
@@ -3346,8 +3374,24 @@ async def periodic_main() -> None:
                 _optimize_launched = True
                 logging.info("[DB-OPTIMIZE] Deferred run: cycle finished — starting nightly maintenance now.")
 
+                if not QBcore.nightly_routine_idle_event.is_set():
+                    # Update cycles run during most of the routine, so one can end while it runs.
+                    _optimize_launched = False
+                    logging.info("[DB-OPTIMIZE] Deferred run skipped: nightly maintenance is already running.")
+                    if _opt_interaction is not None:
+                        try:
+                            from clashcontrol.i18n import t
+                            await _opt_interaction.edit_original_response(
+                                content=t(
+                                    "commands.errors.nightly_maintenance_running",
+                                    user_id=str(_opt_interaction.user.id),
+                                    guild_id=_opt_interaction.guild.id if _opt_interaction.guild else None,
+                                )
+                            )
+                        except Exception as _disc_ex:
+                            logging.warning(f"[DB-OPTIMIZE] Could not update Discord message: {_disc_ex}")
+
                 async def _deferred_optimize_task() -> None:
-                    QBcore.db_maintenance_idle_event.clear()
                     try:
                         _run_migration_opt = await is_history_migration_due()
                         _result = await run_nightly_maintenance_routine(
@@ -3371,10 +3415,9 @@ async def periodic_main() -> None:
                                 )
                             except Exception:
                                 pass
-                    finally:
-                        QBcore.db_maintenance_idle_event.set()
 
-                QBcore.spawn_tracked("deferred-optimize-db", _deferred_optimize_task())
+                if _optimize_launched:
+                    QBcore.spawn_tracked("deferred-optimize-db", _deferred_optimize_task())
 
             # If /admin Start Update Cycle was queued while this cycle was running,
             # skip the sleep phase and go straight into the next cycle.
@@ -3598,14 +3641,10 @@ async def periodic_main() -> None:
                     _run_migration = _migration_due
 
                     async def _nightly_maintenance_task() -> None:
-                        # Block the next update cycle from starting.
-                        # Discord commands remain fully open during Step 0 (file move).
-                        # db_maintenance_mode=True is set inside nightly_db_maintenance().
-                        QBcore.db_maintenance_idle_event.clear()
-                        try:
-                            await run_nightly_maintenance_routine(_db_mgr, _run_migration)
-                        finally:
-                            QBcore.db_maintenance_idle_event.set()  # signal: maintenance done
+                        # The routine holds back update cycles itself, only for the steps
+                        # that need it. db_maintenance_mode=True (commands blocked) is set
+                        # inside nightly_db_maintenance().
+                        await run_nightly_maintenance_routine(_db_mgr, _run_migration)
 
                     QBcore.spawn_tracked("nightly-db-maintenance", _nightly_maintenance_task())
                 # Subtract cycle duration from the configured interval so the

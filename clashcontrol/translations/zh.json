@@ -440,6 +440,7 @@
       "startup_in_progress": "⏳ 机器人仍在启动中。请几秒钟后再试。",
       "maintenance_mode_active": "🔧 机器人目前处于维护模式。正常运行将很快恢复。",
       "db_maintenance_active": "🔧 数据库优化正在进行中。机器人将很快恢复正常运行——请几分钟后再试。",
+      "nightly_maintenance_running": "⚠️ 夜间维护已在运行中，未再次启动。",
       "could_not_fetch_channel": "❌ 无法获取频道：{error}",
       "could_not_fetch_message": "❌ 无法获取消息：{error}",
       "error_analyzing_message": "❌ 分析消息时出错：{error}",

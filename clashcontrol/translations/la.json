@@ -440,6 +440,7 @@
       "startup_in_progress": "⏳ Automatum adhuc incipit. Quaeso post paucis secundis rursus conare.",
       "maintenance_mode_active": "🔧 Automatum nunc in modo sustentationis est. Operatio normalis mox resumetur.",
       "db_maintenance_active": "🔧 Optimizatio databasis in progressu est. Automatum operationes normales mox resumet — quaeso post paucis minutis rursus conare.",
+      "nightly_maintenance_running": "⚠️ Conservatio nocturna iam currit. Non iterum incepta est.",
       "could_not_fetch_channel": "❌ Canalis accipi non potuit: {error}",
       "could_not_fetch_message": "❌ Nuntium accipi non potuit: {error}",
       "error_analyzing_message": "❌ Error in nuntio analyzando: {error}",

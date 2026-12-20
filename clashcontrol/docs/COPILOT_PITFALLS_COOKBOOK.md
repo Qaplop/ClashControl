@@ -95,6 +95,7 @@ its playbook-only entries became Pitfalls 70-83 here, and a duplicate "38" becam
 - **82** deciding "genuine row or bot placeholder" from a static `source` marker
 - **83** two logically different facts overloaded into one column
 - **84** an index whose planner statistics are wrong gets chosen once a query grows (`+col` keeps it out)
+- **85** `cycle_idle_event` is set before the cycle's tail, and a plain `BEGIN` can't wait out a concurrent writer: don't run DB jobs alongside cycles
 
 ---
 
@@ -3362,3 +3363,29 @@ Rules:
   `sqlite_stat1` rows (`tests/unit/test_db_zero_attack_index_plan.py` shows how).
 - When one query is slow on PROD and fast on DEV, compare the plan on a fresh PROD copy before
   anything else.
+
+## Pitfall 85: "the cycle ended" is not "the cycle loop stopped using the DB"; a plain BEGIN can't wait
+
+Build 235 ran the nightly history migration alongside update cycles (tracker #0164 §14). On PROD
+(2026-12-20, plan §15) it failed twice in one night:
+
+- `cycle_idle_event` is set when `main()` returns, but `periodic_main()` keeps going: summary,
+  maintenance-due check (`is_history_migration_due()` reads the DB), spawning the routine, sleep.
+  The routine took "cycle idle" as its signal to run `nightly_db_maintenance()`, which closes the
+  async connection; the tail's read hit `Cannot operate on a closed database`. `periodic_main()`
+  caught only `RuntimeError` around `main()` and nothing in its tail, so the task ended and no
+  cycle ran for three hours while Discord stayed connected.
+- The migration batch began with a plain `BEGIN`. Its `INSERT ... SELECT` opened a read snapshot of
+  main; the cycle's sync war flush committed; the batch's DELETE then needed a write lock on a
+  stale snapshot. SQLite answers that with SQLITE_BUSY_SNAPSHOT ("database is locked") at once:
+  `busy_timeout` doesn't apply, because waiting can't make the snapshot current.
+- Even when it worked, the cycle next to the migration took 157 s instead of ~35 s.
+
+Rules:
+- Don't run the nightly DB jobs alongside update cycles; the routine holds the cycle gate for its
+  whole run. Anything that must wait for "the cycle loop is idle" needs a signal set where the loop
+  actually sleeps, not `cycle_idle_event`.
+- A transaction that reads and then writes, on a connection that shares the DB with other
+  writers, starts with `BEGIN IMMEDIATE`.
+- A long-running supervisor loop (`periodic_main()`) catches `Exception` around every step of an
+  iteration and carries on; a silent task death looks like a healthy bot.

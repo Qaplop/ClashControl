@@ -7,6 +7,11 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-20 (2)  Build 237.
+- /status "Linked CoC accounts" no longer counts the UNASSIGNED pool (unlinked clan members the clan poll
+  adds; 8,663 of 9,065 rows on PROD). Files: clashcontrol/db_manager.py, QBcore.py,
+  tests/unit/test_db_global_statistics.py. Full suite: 4274 passed.
+
 2026-12-20 (1)  Build 236.
 - Tracker #0164 §15: fixes the PROD outage of 2026-12-20 caused by Build 235. The migration hit
   "database is locked" (plain BEGIN, SQLITE_BUSY_SNAPSHOT next to a cycle's writes), and the DB

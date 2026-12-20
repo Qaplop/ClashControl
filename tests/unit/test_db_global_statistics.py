@@ -94,6 +94,8 @@ class TestGetGlobalDbStatisticsSync:
         await _seed_user_player(db, "111", "#P1")
         await _seed_user_player(db, "111", "#P2")
         await _seed_user_player(db, "222", "#P3")
+        # The UNASSIGNED pool (unlinked clan members) is not a linked account.
+        await _seed_user_player(db, "UNASSIGNED", "#P5")
 
         await _seed_tracked_player(db, "#P1")
         await _seed_tracked_player(db, "#P2")

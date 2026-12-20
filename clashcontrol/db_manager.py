@@ -10288,7 +10288,7 @@ class WarHistoryDB:
               - clans_count: rows in the clans table
               - wars_count: distinct war_ids in war_summary
               - attacks_count: actual attacks in war_attacks (attack_order > 0)
-              - players_count: linked CoC accounts in user_players (registered players)
+              - players_count: linked CoC accounts in user_players (registered players, UNASSIGNED pool excluded)
               - players_tracked_count: all unique players ever seen in wars (player_name_index)
 
         ``wars_count`` and ``attacks_count`` require a full index scan across the
@@ -10362,8 +10362,11 @@ class WarHistoryDB:
         def _q_players_count() -> int:
             # Linked CoC accounts (small table — avoids a 22 M-row UNION dedup
             # scan across war_attacks that made /status take many seconds on HDD).
+            # The UNASSIGNED pool holds unlinked clan members, not linked accounts.
             with self._sync_conn() as conn:
-                return conn.execute("SELECT COUNT(*) AS cnt FROM user_players").fetchone()["cnt"]
+                return conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM user_players WHERE discord_id != 'UNASSIGNED'"
+                ).fetchone()["cnt"]
 
         def _q_players_tracked_count() -> int:
             # All unique players ever seen in wars.

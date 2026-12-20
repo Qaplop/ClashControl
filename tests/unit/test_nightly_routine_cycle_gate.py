@@ -1,11 +1,12 @@
-"""Update cycles keep running during the nightly history migration (Build 235, plan
-plans/tracker-0164-update-cycle-profile.md §14).
+"""The nightly routine, the update-cycle gate and periodic_main's survival (plan
+plans/tracker-0164-update-cycle-profile.md §14-15).
 
-On PROD the routine held the cycle gate for all of its 45 minutes, 40 of them the migration,
-so no cycle ran. Now the gate (`db_maintenance_idle_event`) is held only for the archive move
-and the EXCLUSIVE-lock DB step, `nightly_routine_idle_event` marks the whole routine for the
-shutdown paths, and the migration's transactions are small enough to share the write lock
-with a running cycle.
+Build 235 let update cycles run during the history migration. On PROD (2026-12-20) the
+migration failed with "database is locked", and the DB step closed the connection under the
+tail of the cycle that had just ended; the exception ended periodic_main, and no cycle ran for
+three hours. Build 236: the routine holds the cycle gate for its whole run again,
+`nightly_routine_idle_event` marks it for the shutdown paths, migration transactions are
+BEGIN IMMEDIATE, and periodic_main survives any exception of a cycle or its tail.
 """
 # pyright: reportPrivateUsage=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportMissingParameterType=false, reportUnknownParameterType=false
 from __future__ import annotations
@@ -76,13 +77,12 @@ class _GateRecordingDB:
 
 
 @pytest.mark.asyncio
-async def test_cycles_run_during_migration_but_not_during_db_step(_quiet_routine: None) -> None:
+async def test_no_cycle_may_start_during_any_step_of_the_routine(_quiet_routine: None) -> None:
     db = _GateRecordingDB()
     await ClashControl.run_nightly_maintenance_routine(db, run_migration=True)
 
-    assert db.seen["migration"] == {"cycles_may_run": True, "routine_idle": False}
-    assert db.seen["purge"] == {"cycles_may_run": True, "routine_idle": False}
-    assert db.seen["db_maintenance"] == {"cycles_may_run": False, "routine_idle": False}
+    for step in ("migration", "purge", "db_maintenance"):
+        assert db.seen[step] == {"cycles_may_run": False, "routine_idle": False}, step
     assert QBcore.db_maintenance_idle_event.is_set()
     assert QBcore.nightly_routine_idle_event.is_set()
 
@@ -101,29 +101,43 @@ async def test_events_are_set_again_when_the_db_step_fails(_quiet_routine: None)
 
 
 @pytest.mark.asyncio
-async def test_db_step_waits_for_the_running_cycle(_quiet_routine: None) -> None:
-    """A cycle that started during the migration finishes before the EXCLUSIVE-lock step."""
+async def test_routine_waits_for_a_running_cycle_before_its_first_step(_quiet_routine: None) -> None:
     db = _GateRecordingDB()
-    migration_reached = asyncio.Event()
-    original = db.run_history_migration
-
-    async def _migration_starts_a_cycle(time_budget_seconds: float, row_budget: int | None = None) -> None:
-        await original(time_budget_seconds, row_budget)
-        QBcore.cycle_idle_event.clear()  # an update cycle is now running
-        migration_reached.set()
-
-    db.run_history_migration = _migration_starts_a_cycle  # type: ignore[method-assign]
+    QBcore.cycle_idle_event.clear()  # an update cycle is running
     task = asyncio.create_task(ClashControl.run_nightly_maintenance_routine(db, run_migration=True))
-    await migration_reached.wait()
     for _ in range(20):
         await asyncio.sleep(0)
 
-    assert "db_maintenance" not in db.seen, "DB step started while a cycle was running"
+    assert db.seen == {}, "the routine started a step while a cycle was running"
     assert not QBcore.db_maintenance_idle_event.is_set(), "no new cycle may start meanwhile"
 
     QBcore.cycle_idle_event.set()  # the cycle ends
     assert await asyncio.wait_for(task, timeout=5) == "OK"
-    assert db.seen["db_maintenance"]["cycles_may_run"] is False
+    assert db.seen["migration"]["cycles_may_run"] is False
+
+
+def test_periodic_main_survives_any_exception_of_a_cycle_or_its_tail() -> None:
+    """The try around main() catches every Exception, and its else-branch (the tail after a
+    successful cycle, where PROD's 2026-12-20 crash happened) is itself one try that catches
+    every Exception. Structural, because periodic_main can't run without the whole bot."""
+    import ast
+    import textwrap
+
+    fn = ast.parse(textwrap.dedent(inspect.getsource(ClashControl.periodic_main))).body[0]
+    cycle_try = next(
+        node for node in ast.walk(fn)
+        if isinstance(node, ast.Try)
+        and any("await main()" in ast.unparse(stmt) for stmt in node.body)
+    )
+
+    def _catches_exception(t: ast.Try) -> bool:
+        return any(isinstance(h.type, ast.Name) and h.type.id == "Exception" for h in t.handlers)
+
+    assert _catches_exception(cycle_try), "an exception from main() would end periodic_main"
+    assert len(cycle_try.orelse) == 1 and isinstance(cycle_try.orelse[0], ast.Try), (
+        "the code after a cycle must be wrapped in one try"
+    )
+    assert _catches_exception(cycle_try.orelse[0]), "an exception after a cycle would end periodic_main"
 
 
 @pytest.mark.asyncio
@@ -167,9 +181,8 @@ def test_stall_sampler_marks_the_nightly_routine() -> None:
 # ── Migration batches ────────────────────────────────────────────────────────────────────
 
 
-def test_default_batch_keeps_transactions_under_the_pool_busy_timeout() -> None:
-    """~940 rows/s on PROD: 2,000 rows is ~2 s, under the sync pool's 5 s busy_timeout."""
-    assert WarHistoryDB._MIGRATION_BATCH_ROWS == 2000
+def test_default_batch_size_is_the_class_constant() -> None:
+    assert WarHistoryDB._MIGRATION_BATCH_ROWS == 20000
     default = inspect.signature(WarHistoryDB.run_history_migration).parameters["batch_size"].default
     assert default == WarHistoryDB._MIGRATION_BATCH_ROWS
 
@@ -207,6 +220,8 @@ async def test_batches_use_precomputed_boundaries_and_move_every_row(tmp_path: P
 
         assert (moved, completed) == (10, True)
         assert not any("OFFSET" in s for s in statements)
+        # Write lock before the first read: a plain BEGIN failed with SQLITE_BUSY_SNAPSHOT.
+        assert "BEGIN IMMEDIATE" in statements and "BEGIN" not in statements
         assert sum("ROW_NUMBER()" in s for s in statements) == 1
         # Boundaries at the 3rd, 6th and 9th row, then one unbounded batch for the 10th.
         assert sum(s.startswith("INSERT OR IGNORE INTO history.war_attacks") for s in statements) == 4

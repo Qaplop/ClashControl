@@ -13459,16 +13459,16 @@ class WarHistoryDB:
         return cutoff.isoformat(), cutoff.strftime("%Y-%m")
 
     # Batches between periodic mid-migration WAL checkpoints (see
-    # _migrate_date_window_batched). 200 batches * 2000 rows/batch = 400K rows
+    # _migrate_date_window_batched). 20 batches * 20000 rows/batch = 400K rows
     # of slack between checkpoints — bounds WAL growth to a small, safe amount
     # even across a multi-hour migration, without checkpointing so often that
     # it reintroduces per-batch random-I/O stalls.
-    _MIGRATION_CHECKPOINT_INTERVAL_BATCHES = 200
+    _MIGRATION_CHECKPOINT_INTERVAL_BATCHES = 20
 
-    # Rows per migration transaction. Update cycles run alongside the migration, and their
-    # sync-pool writers give up after a 5 s busy_timeout; on PROD the migration moves ~940
-    # rows/s, so 2,000 rows hold the write lock ~2 s.
-    _MIGRATION_BATCH_ROWS = 2000
+    # Rows per migration transaction (~20 s on PROD at ~940 rows/s). Only safe because no
+    # update cycle runs during the nightly routine: a cycle's sync-pool writers give up after
+    # a 5 s busy_timeout (plan tracker-0164 §15).
+    _MIGRATION_BATCH_ROWS = 20000
 
     async def _explicit_column_list(self, table: str) -> str:
         """Comma-joined column names for `table`, read from `main`'s own schema via
@@ -13598,7 +13598,11 @@ class WarHistoryDB:
 
             await self._write_lock.acquire()
             try:
-                await self._conn.execute("BEGIN")
+                # IMMEDIATE takes the write lock before the first read. With a plain BEGIN the
+                # INSERT ... SELECT starts a read snapshot of main, and any other connection's
+                # commit before the DELETE makes the DELETE fail at once with "database is
+                # locked" (SQLITE_BUSY_SNAPSHOT, no busy wait; plan tracker-0164 §15).
+                await self._conn.execute("BEGIN IMMEDIATE")
                 if boundary_id is not None:
                     ins_cur = await self._conn.execute(
                         f"INSERT OR IGNORE INTO history.{table} ({columns}) "
@@ -13830,8 +13834,7 @@ class WarHistoryDB:
         indexes) still take the hard block.
 
         Args:
-            batch_size: rows per transaction; see ``_MIGRATION_BATCH_ROWS`` for why it is
-                small (update cycles write alongside the migration).
+            batch_size: rows per transaction; see ``_MIGRATION_BATCH_ROWS``.
             checkpoint_every_batches: override for ``_MIGRATION_CHECKPOINT_INTERVAL_BATCHES``.
             time_budget_seconds: secondary hard stop.
             row_budget: primary bound - stop once this many rows have moved.

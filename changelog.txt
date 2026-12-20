@@ -7,6 +7,17 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-20 (1)  Build 236.
+- Tracker #0164 §15: fixes the PROD outage of 2026-12-20 caused by Build 235. The migration hit
+  "database is locked" (plain BEGIN, SQLITE_BUSY_SNAPSHOT next to a cycle's writes), and the DB
+  step closed the connection under the tail of the cycle that had just ended; the exception ended
+  periodic_main, so no cycle ran 04:07-06:59. Now: the nightly routine pauses update cycles for
+  its whole run again; periodic_main catches any exception of a cycle or of its tail (logged,
+  back-off, next cycle); migration batches are BEGIN IMMEDIATE and back to 20,000 rows (the
+  once-per-day batch boundaries stay). Files: ClashControl.py, QBcore.py, QBdiscordcmds.py,
+  clashcontrol/db_manager.py, DATABASE_ARCHITECTURE.md, tests/unit/test_nightly_routine_cycle_gate.py.
+  Full suite: 4274 passed.
+
 2026-12-19 (1)  Build 235.
 - Tracker #0164 §14: update cycles keep running during the nightly history migration. On PROD
   the routine held the cycle gate for all of its 45 min (40 min migrating a 2.26M-row CWL-week

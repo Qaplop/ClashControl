@@ -1262,9 +1262,8 @@ async def do_maintenance_shutdown() -> None:
     # returns immediately when shutdown_initiated is True), so `kill PID` after entering
     # maintenance mode would be silently ignored and the process would never exit.
 
-    # Never close the DB in the middle of the nightly routine (history migration, VACUUM):
-    # update cycles run alongside most of it, so a cycle-end or RSS-restart shutdown can land
-    # inside it.
+    # Never close the DB in the middle of the nightly routine (history migration, VACUUM),
+    # whichever path asked for the shutdown.
     if not QBcore.nightly_routine_idle_event.is_set():
         logging.info("[MAINTENANCE] Waiting for the nightly maintenance routine to finish before closing resources...")
         await QBcore.nightly_routine_idle_event.wait()
@@ -2719,8 +2718,8 @@ async def admin(
             )
             return
 
-        # Update cycles now run during most of the routine, so "no cycle running" no longer
-        # means "no routine running": refuse a second, overlapping run.
+        # "No cycle running" doesn't mean "no routine running" (the routine pauses cycles):
+        # refuse a second, overlapping run.
         if not QBcore.nightly_routine_idle_event.is_set():
             await interaction.followup.send(
                 t(

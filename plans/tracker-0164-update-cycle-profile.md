@@ -320,3 +320,38 @@ Changes (this relocates the migration's cost next to the cycles; it doesn't shri
 
 Verify on PROD: `[CYCLE-START]` lines between `[NIGHTLY-MAINTENANCE] START` and `END`; no
 "database is locked"; the cycle gate logged only around `[DB-MAINT]`; migration rate.
+
+## 15. PROD outage 2026-12-20 (Build 235) and Build 236 (approved 2026-12-20): §14 reverted
+
+Night of 2026-12-20 on Build 235 (`src 92d94c2b` = `a54042d`):
+- 04:00:15 migration of day 2026-10-05 starts; a cycle runs alongside (04:04:29, 157 s instead
+  of ~35 s: phase1-fetch 117.9 s wall / 50.6 s CPU, waiting on the DB).
+- 04:06:46 `[HIST-MIGRATE] ERROR: database is locked` on the DELETE. The batch began with a plain
+  `BEGIN`; its `INSERT ... SELECT` opened a read snapshot of main, the cycle's sync war flush
+  committed to main, and the DELETE then needed a write lock on a stale snapshot:
+  SQLITE_BUSY_SNAPSHOT, returned at once without a busy wait. The batch rolled back; earlier
+  batches were complete, the day marker didn't advance.
+- 04:07:06 the cycle ended. `cycle_idle_event` is set before the cycle's tail, so
+  `_hold_update_cycles()` returned and `nightly_db_maintenance()` closed the async connection
+  while the tail ran `is_history_migration_due()`: `ProgrammingError: Cannot operate on a closed
+  database`. `periodic_main()` only caught `RuntimeError` around `main()` and nothing in its
+  tail, so the task ended ("Task exception was never retrieved"). Discord stayed connected; no
+  cycle ran until the owner's Maintenance Start at 06:59.
+
+Build 236:
+1. The routine holds the cycle gate for its whole run again (as up to Build 234). Its first
+   step, the archive move, touches no DB, so the tail of the cycle that spawned it is done
+   before the first DB step. Running the migration alongside cycles needs its own design
+   (a gate that means "the cycle loop is asleep", not "main() returned"), if ever.
+2. `periodic_main()`: `except Exception` around the cycle (log with traceback, back-off, next
+   cycle), and the tail after a successful cycle wrapped in one try with the same handling.
+3. Migration batches `BEGIN IMMEDIATE`: the write lock is taken before the first read, so a
+   competing writer means a busy wait, not SQLITE_BUSY_SNAPSHOT.
+4. Batches back to 20,000 rows (nothing writes alongside); the once-per-day boundaries stay.
+   Kept from §14: `nightly_routine_idle_event` (shutdown paths wait for it, /admin refuses a
+   second run), the stall sampler's `+nightly-maintenance` label.
+
+Verify on PROD: `[CYCLE] Waiting for nightly DB maintenance` right after `[NIGHTLY-MAINTENANCE]
+START`, no `[CYCLE-START]` until `END`, the migration completes, cycles resume. Data check on
+the backup of 2026-12-20: `war_attacks` rows dated 2026-10-05 in main + history = 2,071,926 (the
+count in the 2026-12-18 DEV copy).

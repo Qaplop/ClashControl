@@ -1114,18 +1114,21 @@ days, and each night moves the next days due within a time budget (`_history_cut
 week day (3rd-8th of a month) holds ~2.1M `war_attacks` rows against ~1M on other days, so the
 nights that move them (~75 days later) take ~40 min on PROD instead of ~10-15.
 
-**Update cycles keep running during the routine.** `run_nightly_maintenance_routine()` holds the
-cycle gate (`QBcore.db_maintenance_idle_event`) only for the archive file move and for Steps 1-3,
-and before each it waits for a running cycle to end. The migration, purges, statistics refresh
-and GC sweep overlap cycles. Two consequences:
+**No update cycle runs during the routine.** `run_nightly_maintenance_routine()` holds the cycle
+gate (`QBcore.db_maintenance_idle_event`) for its whole run. Running the migration alongside
+cycles (Build 235) failed on PROD on 2026-12-20: the migration hit "database is locked", and the
+DB step closed the connection under the tail of a cycle, which ended `periodic_main()` (plan
+[tracker-0164 §15](../../plans/tracker-0164-update-cycle-profile.md)). Related rules:
 
-- **Migration transactions stay short.** The cycle's sync-pool writers give up after a 5 s
-  `busy_timeout`, so `_MIGRATION_BATCH_ROWS` is 2,000 (~2 s per transaction at PROD's ~940
-  rows/s). Batch boundaries come from one sorted pass per day and table; a per-batch
-  `ORDER BY id ... OFFSET` probe would sort the whole remaining day every batch.
+- **Migration transactions are `BEGIN IMMEDIATE`** (write lock before the first read), so a
+  competing writer makes them wait instead of failing with `SQLITE_BUSY_SNAPSHOT`. Batches are
+  `_MIGRATION_BATCH_ROWS` (20,000, ~20 s on PROD), with boundaries from one sorted pass per day
+  and table; a per-batch `ORDER BY id ... OFFSET` probe would sort the whole remaining day.
 - **"The routine is running" is `QBcore.nightly_routine_idle_event`**, held for the whole
   routine. `do_maintenance_shutdown()` waits for it, so no shutdown path closes the DB
   mid-migration, and /admin Execute Nightly Maintenance refuses a second run while it is held.
+- **`periodic_main()` survives any exception** from a cycle or from the code after it (logged,
+  back-off, next cycle); before, anything but a `RuntimeError` ended the cycle loop silently.
 
 How each of these came about (incidents, measurements, superseded designs):
 [clashcontrol/docs/history/DATABASE_ARCHITECTURE_HISTORY.md](history/DATABASE_ARCHITECTURE_HISTORY.md).

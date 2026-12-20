@@ -2626,8 +2626,10 @@ async def _hold_update_cycles(step: str) -> None:
     """Keep the next update cycle from starting, then wait for a running one to finish.
 
     periodic_main() checks db_maintenance_idle_event and clears cycle_idle_event with no
-    await in between, so once this returns no cycle is running or can start until the
-    caller sets db_maintenance_idle_event again.
+    await in between, so once this returns no new cycle can start until the caller sets
+    db_maintenance_idle_event again. cycle_idle_event is set BEFORE the cycle's tail (the
+    maintenance-due check, the spawn of this routine, the sleep), so it does not mean the
+    tail has stopped using the DB: never close the DB right after this returns.
 
     Args:
         step: Name of the maintenance step that needs the cycles stopped, for the log.
@@ -2674,17 +2676,18 @@ async def run_nightly_maintenance_routine(db_mgr: Any, run_migration: bool, skip
     """
     logging.info("[NIGHTLY-MAINTENANCE] START")
     _maint_t0 = time.monotonic()
-    # Two gates (see QBcore): nightly_routine_idle_event is held for the whole routine, so
-    # nothing closes the DB mid-run; db_maintenance_idle_event holds back update cycles only
-    # for the archive move (the cycle's prescan lists the archive) and for Steps 1-3 (EXCLUSIVE
-    # lock). Everything else runs alongside the cycles.
+    # Both gates are held for the whole routine (see QBcore): no update cycle runs during it,
+    # and no shutdown path closes the DB mid-run. Running the migration alongside cycles
+    # (Build 235) failed on PROD: "database is locked" in the migration, and the DB step
+    # closed the connection under the tail of the cycle that had just ended, which killed
+    # periodic_main (plan tracker-0164 §15). The archive move comes first and touches no DB,
+    # so the tail of the cycle that spawned this routine is done before the first DB step.
     QBcore.nightly_routine_idle_event.clear()
     try:
-        await _hold_update_cycles("archive move")
+        await _hold_update_cycles("nightly maintenance")
         # Step 0: move old archive files to archive_old/ — no DB operations,
         # no user-interaction blocking.
         await asyncio.to_thread(_archive_move_nightly)
-        QBcore.db_maintenance_idle_event.set()
         # Step 0.5 (when due): migrate data older than the hot retention
         # window (current + previous calendar month) to the history DB,
         # before the VACUUM/REINDEX pass below so the freed space from the
@@ -2694,8 +2697,7 @@ async def run_nightly_maintenance_routine(db_mgr: Any, run_migration: bool, skip
         # and a time budget (secondary hard stop). A bounded run reports PARTIAL and persists
         # the cutoff it reached, so the next night resumes from there. Since 2026-09-01 this
         # step no longer blocks Discord commands at all — run_history_migration() sets
-        # QBcore.db_migration_active, not db_maintenance_mode. Update cycles run alongside it
-        # (small transactions, see WarHistoryDB._MIGRATION_BATCH_ROWS).
+        # QBcore.db_migration_active, not db_maintenance_mode.
         if run_migration:
             await db_mgr.run_history_migration(
                 time_budget_seconds=CONFIG.history_migration_time_budget_minutes * 60,
@@ -2740,11 +2742,7 @@ async def run_nightly_maintenance_routine(db_mgr: Any, run_migration: bool, skip
         else:
             # Steps 1-3: WAL checkpoint → REINDEX/VACUUM → ANALYZE (blocks
             # Discord commands internally via db_maintenance_mode).
-            await _hold_update_cycles("DB maintenance")
-            try:
-                _result = await db_mgr.nightly_db_maintenance()
-            finally:
-                QBcore.db_maintenance_idle_event.set()
+            _result = await db_mgr.nightly_db_maintenance()
             # Step 4: refresh the /status global-DB-statistics cache now that
             # maintenance is fully done, so it reflects post-VACUUM/ANALYZE state
             # and stays warm for the full 25h TTL until the next nightly run.
@@ -3302,375 +3300,400 @@ async def periodic_main() -> None:
                     pass
                 backoff = min(backoff * 2, max_backoff)
                 continue
-        else:
-            # main() completed normally — clear the flag before sleeping so
-            # maintenance start can proceed without waiting for the sleep to end
+        except Exception as e:
+            # Same back-off as above for any other failure of the cycle itself: one bad cycle
+            # must not end periodic_main (plan tracker-0164 §15).
+            logging.error(f"Error in main loop: {e}", exc_info=True)
+            logging.info(f"Backing off for {backoff} seconds before retrying.")
             QBcore.in_main_cycle = False
-            QBcore.cycle_idle_event.set()  # signal: cycle finished (normal path)
+            QBcore.cycle_idle_event.set()  # signal: cycle finished (error path)
+            try:
+                await asyncio.wait_for(QBcore.shutdown_event.wait(), timeout=backoff)
+            except asyncio.TimeoutError:
+                pass
+            backoff = min(backoff * 2, max_backoff)
+            continue
+        else:
+            try:
+                # main() completed normally — clear the flag before sleeping so
+                # maintenance start can proceed without waiting for the sleep to end
+                QBcore.in_main_cycle = False
+                QBcore.cycle_idle_event.set()  # signal: cycle finished (normal path)
 
-            # If /admin Maintenance Start was issued while this cycle was running,
-            # close resources now that the cycle has safely finished.
-            if QBcore.maintenance_pending:
-                _maint_interaction = QBcore.maintenance_pending_interaction
-                QBcore.maintenance_pending = False
-                QBcore.maintenance_pending_interaction = None
-                logging.info("[MAINTENANCE] Deferred shutdown: cycle finished — closing resources now.")
-                try:
-                    from QBdiscordcmds import do_maintenance_shutdown
-                    await do_maintenance_shutdown()
-                except Exception as _maint_ex:
-                    logging.error(f"[MAINTENANCE] Error during deferred shutdown: {_maint_ex}")
-                # Maintenance shutdown has already completed — Discord update is best-effort.
-                # Only attempt if the stored interaction is less than 2 hours old; interaction
-                # tokens expire at ~15 min but the guard prevents wasted API calls after very
-                # long cycles and keeps the intent explicit.
-                _elapsed = datetime.now().timestamp() - QBcore.maintenance_pending_interaction_time
-                if _maint_interaction is not None and _elapsed < 7200:
+                # If /admin Maintenance Start was issued while this cycle was running,
+                # close resources now that the cycle has safely finished.
+                if QBcore.maintenance_pending:
+                    _maint_interaction = QBcore.maintenance_pending_interaction
+                    QBcore.maintenance_pending = False
+                    QBcore.maintenance_pending_interaction = None
+                    logging.info("[MAINTENANCE] Deferred shutdown: cycle finished — closing resources now.")
                     try:
-                        await _maint_interaction.edit_original_response(
-                            content=(
-                                "🔧 **Maintenance mode is now active.**\n\n"
-                                "• All periodic update cycles are suspended\n"
-                                "• CoC API client closed\n"
-                                "• Database connection closed — safe to copy/edit `data/`\n"
-                                "• All slash commands are blocked for regular users\n\n"
-                                "Use **`/admin Maintenance End`** when done to restart the bot."
-                            )
-                        )
-                    except Exception as _disc_ex:
-                        logging.warning(f"[MAINTENANCE] Could not update Discord message (interaction may have expired): {_disc_ex}")
-                # Cancel any pending Optimize DB — the DB is about to be closed.
-                # Without this, optimize_db_pending_interaction would be a zombie
-                # (no reply ever sent) and the task would hit a closed db_manager.
-                if QBcore.optimize_db_pending:
-                    _cancel_opt_interaction = QBcore.optimize_db_pending_interaction
-                    QBcore.optimize_db_pending = False
-                    QBcore.optimize_db_pending_interaction = None
-                    QBcore.optimize_db_pending_skip_db = False
-                    if _cancel_opt_interaction is not None:
+                        from QBdiscordcmds import do_maintenance_shutdown
+                        await do_maintenance_shutdown()
+                    except Exception as _maint_ex:
+                        logging.error(f"[MAINTENANCE] Error during deferred shutdown: {_maint_ex}")
+                    # Maintenance shutdown has already completed — Discord update is best-effort.
+                    # Only attempt if the stored interaction is less than 2 hours old; interaction
+                    # tokens expire at ~15 min but the guard prevents wasted API calls after very
+                    # long cycles and keeps the intent explicit.
+                    _elapsed = datetime.now().timestamp() - QBcore.maintenance_pending_interaction_time
+                    if _maint_interaction is not None and _elapsed < 7200:
                         try:
-                            await _cancel_opt_interaction.edit_original_response(
-                                content="❌ Nightly maintenance cancelled — maintenance mode is being activated."
-                            )
-                        except Exception as _cancel_disc_ex:
-                            logging.debug(f"[DB-OPTIMIZE] Could not send cancellation message: {_cancel_disc_ex}")
-                # Clear any queued force-cycle — irrelevant once maintenance suspends all cycles.
-                QBcore.force_cycle_pending = False
-                continue  # Skip the 300s sleep — maintenance_mode loop handles idle
-
-            # If /admin Optimize DB was queued while this cycle was running,
-            # run nightly_db_maintenance() now (identical to the nightly scheduler)
-            # and send the result back via the stored interaction.
-            # IMPORTANT: Checked BEFORE force_cycle_pending so the task is always
-            # launched even when both flags are set simultaneously.
-            _optimize_launched = False
-            if QBcore.optimize_db_pending and CACHE.db_manager is not None:
-                _opt_interaction = QBcore.optimize_db_pending_interaction
-                _opt_skip_db = QBcore.optimize_db_pending_skip_db
-                QBcore.optimize_db_pending = False
-                QBcore.optimize_db_pending_interaction = None
-                QBcore.optimize_db_pending_skip_db = False
-                _opt_db_mgr = CACHE.db_manager
-                _optimize_launched = True
-                logging.info("[DB-OPTIMIZE] Deferred run: cycle finished — starting nightly maintenance now.")
-
-                if not QBcore.nightly_routine_idle_event.is_set():
-                    # Update cycles run during most of the routine, so one can end while it runs.
-                    _optimize_launched = False
-                    logging.info("[DB-OPTIMIZE] Deferred run skipped: nightly maintenance is already running.")
-                    if _opt_interaction is not None:
-                        try:
-                            from clashcontrol.i18n import t
-                            await _opt_interaction.edit_original_response(
-                                content=t(
-                                    "commands.errors.nightly_maintenance_running",
-                                    user_id=str(_opt_interaction.user.id),
-                                    guild_id=_opt_interaction.guild.id if _opt_interaction.guild else None,
+                            await _maint_interaction.edit_original_response(
+                                content=(
+                                    "🔧 **Maintenance mode is now active.**\n\n"
+                                    "• All periodic update cycles are suspended\n"
+                                    "• CoC API client closed\n"
+                                    "• Database connection closed — safe to copy/edit `data/`\n"
+                                    "• All slash commands are blocked for regular users\n\n"
+                                    "Use **`/admin Maintenance End`** when done to restart the bot."
                                 )
                             )
                         except Exception as _disc_ex:
-                            logging.warning(f"[DB-OPTIMIZE] Could not update Discord message: {_disc_ex}")
+                            logging.warning(f"[MAINTENANCE] Could not update Discord message (interaction may have expired): {_disc_ex}")
+                    # Cancel any pending Optimize DB — the DB is about to be closed.
+                    # Without this, optimize_db_pending_interaction would be a zombie
+                    # (no reply ever sent) and the task would hit a closed db_manager.
+                    if QBcore.optimize_db_pending:
+                        _cancel_opt_interaction = QBcore.optimize_db_pending_interaction
+                        QBcore.optimize_db_pending = False
+                        QBcore.optimize_db_pending_interaction = None
+                        QBcore.optimize_db_pending_skip_db = False
+                        if _cancel_opt_interaction is not None:
+                            try:
+                                await _cancel_opt_interaction.edit_original_response(
+                                    content="❌ Nightly maintenance cancelled — maintenance mode is being activated."
+                                )
+                            except Exception as _cancel_disc_ex:
+                                logging.debug(f"[DB-OPTIMIZE] Could not send cancellation message: {_cancel_disc_ex}")
+                    # Clear any queued force-cycle — irrelevant once maintenance suspends all cycles.
+                    QBcore.force_cycle_pending = False
+                    continue  # Skip the 300s sleep — maintenance_mode loop handles idle
 
-                async def _deferred_optimize_task() -> None:
-                    try:
-                        _run_migration_opt = await is_history_migration_due()
-                        _result = await run_nightly_maintenance_routine(
-                            _opt_db_mgr, _run_migration_opt, skip_db_maintenance=_opt_skip_db
-                        )
+                # If /admin Optimize DB was queued while this cycle was running,
+                # run nightly_db_maintenance() now (identical to the nightly scheduler)
+                # and send the result back via the stored interaction.
+                # IMPORTANT: Checked BEFORE force_cycle_pending so the task is always
+                # launched even when both flags are set simultaneously.
+                _optimize_launched = False
+                if QBcore.optimize_db_pending and CACHE.db_manager is not None:
+                    _opt_interaction = QBcore.optimize_db_pending_interaction
+                    _opt_skip_db = QBcore.optimize_db_pending_skip_db
+                    QBcore.optimize_db_pending = False
+                    QBcore.optimize_db_pending_interaction = None
+                    QBcore.optimize_db_pending_skip_db = False
+                    _opt_db_mgr = CACHE.db_manager
+                    _optimize_launched = True
+                    logging.info("[DB-OPTIMIZE] Deferred run: cycle finished — starting nightly maintenance now.")
+
+                    if not QBcore.nightly_routine_idle_event.is_set():
+                        # E.g. /admin Execute Nightly Maintenance started one while this cycle ran.
+                        _optimize_launched = False
+                        logging.info("[DB-OPTIMIZE] Deferred run skipped: nightly maintenance is already running.")
                         if _opt_interaction is not None:
                             try:
+                                from clashcontrol.i18n import t
                                 await _opt_interaction.edit_original_response(
-                                    content=f"✅ **Nightly maintenance complete.**\n```\n{_result}\n```"
+                                    content=t(
+                                        "commands.errors.nightly_maintenance_running",
+                                        user_id=str(_opt_interaction.user.id),
+                                        guild_id=_opt_interaction.guild.id if _opt_interaction.guild else None,
+                                    )
                                 )
                             except Exception as _disc_ex:
-                                # Interaction token expires after 15 min — VACUUM on HDD can exceed this
-                                logging.warning(f"[DB-OPTIMIZE] Could not update Discord message (token likely expired after long VACUUM): {_disc_ex}")
-                                logging.info(f"[DB-OPTIMIZE] Result that could not be sent: {_result}")
-                    except Exception as _ex:
-                        logging.error(f"[DB-OPTIMIZE] Error: {_ex}")
-                        if _opt_interaction is not None:
-                            try:
-                                await _opt_interaction.edit_original_response(
-                                    content=f"❌ Nightly maintenance failed: {_ex}"
-                                )
-                            except Exception:
-                                pass
+                                logging.warning(f"[DB-OPTIMIZE] Could not update Discord message: {_disc_ex}")
 
-                if _optimize_launched:
-                    QBcore.spawn_tracked("deferred-optimize-db", _deferred_optimize_task())
-
-            # If /admin Start Update Cycle was queued while this cycle was running,
-            # skip the sleep phase and go straight into the next cycle.
-            # Checked AFTER optimize_db_pending: if both flags were set, the optimize
-            # task is already launched above; we await db_maintenance_idle_event inline
-            # to avoid starting a write-heavy cycle while VACUUM holds an exclusive lock.
-            if QBcore.force_cycle_pending:
-                QBcore.force_cycle_pending = False
-                if _optimize_launched and not QBcore.db_maintenance_idle_event.is_set():
-                    logging.info("[CYCLE] Waiting for DB optimization to complete before queued cycle...")
-                    await QBcore.db_maintenance_idle_event.wait()
-                    logging.info("[CYCLE] DB optimization finished — starting queued cycle now.")
-                logging.info("[CYCLE] Skipping sleep phase — next cycle queued by admin command.")
-                continue
-
-            if not QBcore.shutdown_event.is_set():
-                # Log RSS once per cycle so memory trends are visible in plain logs
-                # without needing a /memprofile.  /proc/self/status is a single kernel
-                # read — negligible overhead even on the server-machine.
-                # Bound BEFORE the try: everything below reads _rss_mb after an
-                # `except: pass`, so an assignment inside the try leaves it unbound on any
-                # path where open() fails (a non-Linux dev box has no /proc/self/status).
-                # It happens to work today only because this assignment is the first
-                # statement in the try; moving one line would make it a startup NameError.
-                _rss_mb = 0.0
-                try:
-                    with open("/proc/self/status") as _pf:
-                        for _pl in _pf:
-                            if _pl.startswith("VmRSS:"):
-                                _rss_mb = int(_pl.split()[1]) / 1024
-                                break
-                    logging.info(f"[CYCLE-END] [MEMORY CONSUMPTION] RSS={_rss_mb:.1f} MB")
-                except Exception:
-                    pass
-
-                # --- OS page cache, for tracker #0113 (2026-09-12) ---------------------
-                # #0113 assumes the bulk war-append flood evicts hot pages from "the DB page
-                # cache". There are two distinct caches that phrase could mean, and the
-                # ticket does not separate them:
-                #   * SQLite's pager cache — PER-CONNECTION (no shared_cache; 8-conn FIFO
-                #     pool), so a write flush can only pollute the one connection it holds.
-                #   * The OS page cache — genuinely shared, and the only path by which a
-                #     write on one connection can slow a read on another.
-                # mmap_size is 1024 MB on main (the ticket's "mmap off" premise is stale —
-                # it was restored in the later HDD-swap revision), so reads go through this
-                # cache rather than around it. Dirty/Writeback rising in step with
-                # [DB-BULK-WRITE] bursts is what would make the OS-cache mechanism real;
-                # flat values through a burst rule it out and leave only the per-connection
-                # one, which [DB-READ-TIMING]'s conn_mean_spread field measures.
-                # Shares db_manager's parser rather than re-implementing the field list and
-                # the kB->MB conversion: [DB-BULK-WRITE] reports the same fields per write
-                # batch, and two copies of this would eventually disagree about units.
-                # This line remains the BETWEEN-writes baseline the per-batch deltas are
-                # read against.
-                try:
-                    from clashcontrol.db_manager import _meminfo_mb as _pc_meminfo
-                    _mi = _pc_meminfo()
-                    if _mi:
-                        logging.info(
-                            "[PAGECACHE] Cached=%dMB Dirty=%dMB Writeback=%dMB MemAvailable=%dMB",
-                            _mi.get("Cached", 0), _mi.get("Dirty", 0),
-                            _mi.get("Writeback", 0), _mi.get("MemAvailable", 0),
-                        )
-                except Exception:
-                    pass  # non-Linux dev box has no /proc/meminfo
-
-                # --- Memory gauges, for tracker #0150 (2026-10-03) ----------------------
-                # Since 2026-09-29 RSS ramps ~4 GB over a few hours most days, and nothing in
-                # the log could say whether that was live Python objects (py_blocks rises),
-                # allocator retention (malloc free rises while py_blocks stays flat), or which
-                # structure grew. One cheap line per cycle answers that from the plain log;
-                # mem_diagnostics.build_retention_report() in the RSS-restart profile then
-                # names the holder.
-                try:
-                    from clashcontrol.mem_diagnostics import format_mem_gauges
-                    logging.info("[MEM-GAUGES] %s", format_mem_gauges(CACHE, CACHE.coc_client))
-                except Exception:
-                    pass
-
-                # --- RSS-triggered self-restart (tracker #0106, 2026-09-08) ---
-                # A STOPGAP for an unexplained ~1 GB/hour heap climb. A restart is the only
-                # mechanism proven to reclaim it, and this reuses the bot's existing, tested
-                # restart path rather than inventing one: maintenance_mode -> close everything
-                # with a FULL DB checkpoint -> exit 42 -> start_clashcontrol.sh's loop restarts us.
-                #
-                # Placed HERE deliberately: the cycle has fully finished, _post_cycle_cleanup()
-                # has already run its gen(1) collect + malloc_trim (so _rss_mb is retained
-                # memory, not transient garbage), the memtrace handler above has had its turn,
-                # and every "pending" branch that would `continue` has already been taken. The
-                # nightly-maintenance block starts right after this, so firing here also means
-                # we never restart with DB maintenance in flight.
-                #
-                # Two phases, because the profile is the point: tracemalloc needs a full cycle
-                # between start() and the snapshot, so arming starts a trace, the next cycle
-                # runs traced, that cycle's end writes the report, and only then do we restart.
-                # `memtrace_pending` going back to False is the signal that the report is on
-                # disk — that is what phase 2 gates on.
-                try:
-                    if (
-                        CONFIG.rss_restart_enabled
-                        and CONFIG.rss_restart_threshold_mb > 0
-                        and _rss_mb > 0
-                        and not QBcore.maintenance_mode
-                        and not QBcore.db_maintenance_mode
-                    ):
-                        if QBcore.rss_restart_armed and not QBcore.memtrace_pending:
-                            # Phase 2 — profile is written; restart now.
-                            logging.warning(
-                                f"[RSS-RESTART] Memory profile written. Restarting: "
-                                f"RSS={_rss_mb:.1f} MB >= {CONFIG.rss_restart_threshold_mb} MB "
-                                f"threshold. Closing resources, then exiting with code "
-                                f"{QBcore.EXIT_CODE_MAINTENANCE} for the wrapper to restart."
-                            )
-                            # Same two steps /admin Maintenance Start + End perform, called
-                            # directly. do_maintenance_shutdown() is what makes this safe: it
-                            # closes the CoC client and the DB with a full WAL checkpoint. Set
-                            # maintenance_mode first so nothing new can start against a
-                            # closing DB.
-                            QBcore.maintenance_mode = True
-                            from QBdiscordcmds import do_maintenance_shutdown
-                            await do_maintenance_shutdown()
-                            QBcore.exit_code = QBcore.EXIT_CODE_MAINTENANCE
-                            QBcore.shutdown_event.set()
-                            break
-                        if (
-                            not QBcore.rss_restart_armed
-                            and _rss_mb >= CONFIG.rss_restart_threshold_mb
-                        ):
-                            # Guard against a hot restart loop: if RSS is already over the
-                            # threshold minutes after a restart, restarting again achieves
-                            # nothing and would take the bot down for good. Log it instead —
-                            # that state is itself the finding.
-                            _uptime_min = (
-                                (datetime.now().timestamp() - QBcore.bot_start_time) / 60.0
-                                if QBcore.bot_start_time else 0.0
-                            )
-                            if _uptime_min < CONFIG.rss_restart_min_uptime_minutes:
-                                logging.error(
-                                    f"[RSS-RESTART] RSS={_rss_mb:.1f} MB is already over the "
-                                    f"{CONFIG.rss_restart_threshold_mb} MB threshold after only "
-                                    f"{_uptime_min:.0f} min of uptime — NOT restarting (would "
-                                    f"loop). This is worse than the climb it guards against; "
-                                    f"investigate rather than raising the threshold."
-                                )
-                            else:
-                                logging.warning(
-                                    f"[RSS-RESTART] RSS={_rss_mb:.1f} MB crossed the "
-                                    f"{CONFIG.rss_restart_threshold_mb} MB threshold after "
-                                    f"{_uptime_min:.0f} min. Arming: tracing the next cycle, "
-                                    f"then restarting once its profile is on disk."
-                                )
-                                QBcore.rss_restart_armed = True
-                                from clashcontrol.QBdiscocmdshelper_admin_command import (
-                                    start_memtrace_baseline,
-                                )
-                                await start_memtrace_baseline()
-                except Exception as _rss_ex:
-                    # Never let the stopgap be the thing that breaks the cycle.
-                    logging.error(f"[RSS-RESTART] Check failed (non-fatal): {_rss_ex}", exc_info=True)
-
-                # --- Nightly DB maintenance --- Once per 24 h at 03:00 UTC: CWL wars end before
-                # ~01:00 UTC, so the war_attacks burst has settled and the bot is at its most idle.
-                # WAL checkpoint + REINDEX + ANALYZE take 30-60s; VACUUM depends on freelist size
-                # and disk (minutes on an HDD). It runs as a task, so the event loop and heartbeat
-                # are never blocked; only DB commands are, via db_maintenance_mode, while VACUUM
-                # holds its EXCLUSIVE lock.
-                #
-                # Placed here on purpose: after _post_cycle_cleanup() and memtrace, and after the
-                # maintenance_pending/ optimize_db_pending/force_cycle_pending checks above (which
-                # `continue` early), so it never overlaps this cycle's cache cleanup or an
-                # /admin-triggered maintenance, shutdown or immediate next cycle.
-                #
-                # last_db_maintenance is loaded from bot_metadata on the first cycle, so a restart
-                # inside the 03:00 window doesn't run maintenance twice.
-                QBcore.set_cycle_phase("sleep")
-                _now_utc = datetime.now(timezone.utc)
-                if CACHE.last_db_maintenance is None and CACHE.db_manager is not None:
-                    # First cycle after startup — hydrate from DB so a restart within
-                    # the 03:00 window does not re-trigger maintenance unnecessarily.
-                    _stored = await CACHE.db_manager.get_bot_metadata("last_db_maintenance")
-                    if _stored:
+                    async def _deferred_optimize_task() -> None:
                         try:
-                            CACHE.last_db_maintenance = datetime.fromisoformat(_stored)
-                        except ValueError:
-                            pass  # Malformed value — treat as never run
-                # Due-check uses the UTC calendar date, not "elapsed > 20h", because
-                # last_db_maintenance is shared with manual /admin Optimize DB /
-                # Execute Nightly Maintenance runs (nightly_db_maintenance() persists
-                # it unconditionally — see db_manager.py). A rolling-hours window meant
-                # a manual/test run any time after ~07:00 UTC, followed by a same-day
-                # restart (which re-hydrates from that fresh bot_metadata value), would
-                # silently suppress that night's 03:00 UTC automatic run for up to 20h
-                # (confirmed in prod 2026-08-09: a 17:16 UTC manual test run + evening
-                # redeploy blocked the same night's automatic maintenance). Comparing
-                # calendar dates instead only skips when maintenance (of any origin)
-                # has already run *today*, which still covers the original restart-
-                # within-the-same-window case while no longer being sensitive to what
-                # time of day an unrelated manual run happened.
-                _maint_due = (
-                    _now_utc.hour == 3
-                    and (
-                        CACHE.last_db_maintenance is None
-                        or CACHE.last_db_maintenance.date() != _now_utc.date()
+                            _run_migration_opt = await is_history_migration_due()
+                            _result = await run_nightly_maintenance_routine(
+                                _opt_db_mgr, _run_migration_opt, skip_db_maintenance=_opt_skip_db
+                            )
+                            if _opt_interaction is not None:
+                                try:
+                                    await _opt_interaction.edit_original_response(
+                                        content=f"✅ **Nightly maintenance complete.**\n```\n{_result}\n```"
+                                    )
+                                except Exception as _disc_ex:
+                                    # Interaction token expires after 15 min — VACUUM on HDD can exceed this
+                                    logging.warning(f"[DB-OPTIMIZE] Could not update Discord message (token likely expired after long VACUUM): {_disc_ex}")
+                                    logging.info(f"[DB-OPTIMIZE] Result that could not be sent: {_result}")
+                        except Exception as _ex:
+                            logging.error(f"[DB-OPTIMIZE] Error: {_ex}")
+                            if _opt_interaction is not None:
+                                try:
+                                    await _opt_interaction.edit_original_response(
+                                        content=f"❌ Nightly maintenance failed: {_ex}"
+                                    )
+                                except Exception:
+                                    pass
+
+                    if _optimize_launched:
+                        QBcore.spawn_tracked("deferred-optimize-db", _deferred_optimize_task())
+
+                # If /admin Start Update Cycle was queued while this cycle was running,
+                # skip the sleep phase and go straight into the next cycle.
+                # Checked AFTER optimize_db_pending: if both flags were set, the optimize
+                # task is already launched above; we await db_maintenance_idle_event inline
+                # to avoid starting a write-heavy cycle while VACUUM holds an exclusive lock.
+                if QBcore.force_cycle_pending:
+                    QBcore.force_cycle_pending = False
+                    if _optimize_launched and not QBcore.db_maintenance_idle_event.is_set():
+                        logging.info("[CYCLE] Waiting for DB optimization to complete before queued cycle...")
+                        await QBcore.db_maintenance_idle_event.wait()
+                        logging.info("[CYCLE] DB optimization finished — starting queued cycle now.")
+                    logging.info("[CYCLE] Skipping sleep phase — next cycle queued by admin command.")
+                    continue
+
+                if not QBcore.shutdown_event.is_set():
+                    # Log RSS once per cycle so memory trends are visible in plain logs
+                    # without needing a /memprofile.  /proc/self/status is a single kernel
+                    # read — negligible overhead even on the server-machine.
+                    # Bound BEFORE the try: everything below reads _rss_mb after an
+                    # `except: pass`, so an assignment inside the try leaves it unbound on any
+                    # path where open() fails (a non-Linux dev box has no /proc/self/status).
+                    # It happens to work today only because this assignment is the first
+                    # statement in the try; moving one line would make it a startup NameError.
+                    _rss_mb = 0.0
+                    try:
+                        with open("/proc/self/status") as _pf:
+                            for _pl in _pf:
+                                if _pl.startswith("VmRSS:"):
+                                    _rss_mb = int(_pl.split()[1]) / 1024
+                                    break
+                        logging.info(f"[CYCLE-END] [MEMORY CONSUMPTION] RSS={_rss_mb:.1f} MB")
+                    except Exception:
+                        pass
+
+                    # --- OS page cache, for tracker #0113 (2026-09-12) ---------------------
+                    # #0113 assumes the bulk war-append flood evicts hot pages from "the DB page
+                    # cache". There are two distinct caches that phrase could mean, and the
+                    # ticket does not separate them:
+                    #   * SQLite's pager cache — PER-CONNECTION (no shared_cache; 8-conn FIFO
+                    #     pool), so a write flush can only pollute the one connection it holds.
+                    #   * The OS page cache — genuinely shared, and the only path by which a
+                    #     write on one connection can slow a read on another.
+                    # mmap_size is 1024 MB on main (the ticket's "mmap off" premise is stale —
+                    # it was restored in the later HDD-swap revision), so reads go through this
+                    # cache rather than around it. Dirty/Writeback rising in step with
+                    # [DB-BULK-WRITE] bursts is what would make the OS-cache mechanism real;
+                    # flat values through a burst rule it out and leave only the per-connection
+                    # one, which [DB-READ-TIMING]'s conn_mean_spread field measures.
+                    # Shares db_manager's parser rather than re-implementing the field list and
+                    # the kB->MB conversion: [DB-BULK-WRITE] reports the same fields per write
+                    # batch, and two copies of this would eventually disagree about units.
+                    # This line remains the BETWEEN-writes baseline the per-batch deltas are
+                    # read against.
+                    try:
+                        from clashcontrol.db_manager import _meminfo_mb as _pc_meminfo
+                        _mi = _pc_meminfo()
+                        if _mi:
+                            logging.info(
+                                "[PAGECACHE] Cached=%dMB Dirty=%dMB Writeback=%dMB MemAvailable=%dMB",
+                                _mi.get("Cached", 0), _mi.get("Dirty", 0),
+                                _mi.get("Writeback", 0), _mi.get("MemAvailable", 0),
+                            )
+                    except Exception:
+                        pass  # non-Linux dev box has no /proc/meminfo
+
+                    # --- Memory gauges, for tracker #0150 (2026-10-03) ----------------------
+                    # Since 2026-09-29 RSS ramps ~4 GB over a few hours most days, and nothing in
+                    # the log could say whether that was live Python objects (py_blocks rises),
+                    # allocator retention (malloc free rises while py_blocks stays flat), or which
+                    # structure grew. One cheap line per cycle answers that from the plain log;
+                    # mem_diagnostics.build_retention_report() in the RSS-restart profile then
+                    # names the holder.
+                    try:
+                        from clashcontrol.mem_diagnostics import format_mem_gauges
+                        logging.info("[MEM-GAUGES] %s", format_mem_gauges(CACHE, CACHE.coc_client))
+                    except Exception:
+                        pass
+
+                    # --- RSS-triggered self-restart (tracker #0106, 2026-09-08) ---
+                    # A STOPGAP for an unexplained ~1 GB/hour heap climb. A restart is the only
+                    # mechanism proven to reclaim it, and this reuses the bot's existing, tested
+                    # restart path rather than inventing one: maintenance_mode -> close everything
+                    # with a FULL DB checkpoint -> exit 42 -> start_clashcontrol.sh's loop restarts us.
+                    #
+                    # Placed HERE deliberately: the cycle has fully finished, _post_cycle_cleanup()
+                    # has already run its gen(1) collect + malloc_trim (so _rss_mb is retained
+                    # memory, not transient garbage), the memtrace handler above has had its turn,
+                    # and every "pending" branch that would `continue` has already been taken. The
+                    # nightly-maintenance block starts right after this, so firing here also means
+                    # we never restart with DB maintenance in flight.
+                    #
+                    # Two phases, because the profile is the point: tracemalloc needs a full cycle
+                    # between start() and the snapshot, so arming starts a trace, the next cycle
+                    # runs traced, that cycle's end writes the report, and only then do we restart.
+                    # `memtrace_pending` going back to False is the signal that the report is on
+                    # disk — that is what phase 2 gates on.
+                    try:
+                        if (
+                            CONFIG.rss_restart_enabled
+                            and CONFIG.rss_restart_threshold_mb > 0
+                            and _rss_mb > 0
+                            and not QBcore.maintenance_mode
+                            and not QBcore.db_maintenance_mode
+                        ):
+                            if QBcore.rss_restart_armed and not QBcore.memtrace_pending:
+                                # Phase 2 — profile is written; restart now.
+                                logging.warning(
+                                    f"[RSS-RESTART] Memory profile written. Restarting: "
+                                    f"RSS={_rss_mb:.1f} MB >= {CONFIG.rss_restart_threshold_mb} MB "
+                                    f"threshold. Closing resources, then exiting with code "
+                                    f"{QBcore.EXIT_CODE_MAINTENANCE} for the wrapper to restart."
+                                )
+                                # Same two steps /admin Maintenance Start + End perform, called
+                                # directly. do_maintenance_shutdown() is what makes this safe: it
+                                # closes the CoC client and the DB with a full WAL checkpoint. Set
+                                # maintenance_mode first so nothing new can start against a
+                                # closing DB.
+                                QBcore.maintenance_mode = True
+                                from QBdiscordcmds import do_maintenance_shutdown
+                                await do_maintenance_shutdown()
+                                QBcore.exit_code = QBcore.EXIT_CODE_MAINTENANCE
+                                QBcore.shutdown_event.set()
+                                break
+                            if (
+                                not QBcore.rss_restart_armed
+                                and _rss_mb >= CONFIG.rss_restart_threshold_mb
+                            ):
+                                # Guard against a hot restart loop: if RSS is already over the
+                                # threshold minutes after a restart, restarting again achieves
+                                # nothing and would take the bot down for good. Log it instead —
+                                # that state is itself the finding.
+                                _uptime_min = (
+                                    (datetime.now().timestamp() - QBcore.bot_start_time) / 60.0
+                                    if QBcore.bot_start_time else 0.0
+                                )
+                                if _uptime_min < CONFIG.rss_restart_min_uptime_minutes:
+                                    logging.error(
+                                        f"[RSS-RESTART] RSS={_rss_mb:.1f} MB is already over the "
+                                        f"{CONFIG.rss_restart_threshold_mb} MB threshold after only "
+                                        f"{_uptime_min:.0f} min of uptime — NOT restarting (would "
+                                        f"loop). This is worse than the climb it guards against; "
+                                        f"investigate rather than raising the threshold."
+                                    )
+                                else:
+                                    logging.warning(
+                                        f"[RSS-RESTART] RSS={_rss_mb:.1f} MB crossed the "
+                                        f"{CONFIG.rss_restart_threshold_mb} MB threshold after "
+                                        f"{_uptime_min:.0f} min. Arming: tracing the next cycle, "
+                                        f"then restarting once its profile is on disk."
+                                    )
+                                    QBcore.rss_restart_armed = True
+                                    from clashcontrol.QBdiscocmdshelper_admin_command import (
+                                        start_memtrace_baseline,
+                                    )
+                                    await start_memtrace_baseline()
+                    except Exception as _rss_ex:
+                        # Never let the stopgap be the thing that breaks the cycle.
+                        logging.error(f"[RSS-RESTART] Check failed (non-fatal): {_rss_ex}", exc_info=True)
+
+                    # --- Nightly DB maintenance --- Once per 24 h at 03:00 UTC: CWL wars end before
+                    # ~01:00 UTC, so the war_attacks burst has settled and the bot is at its most idle.
+                    # WAL checkpoint + REINDEX + ANALYZE take 30-60s; VACUUM depends on freelist size
+                    # and disk (minutes on an HDD). It runs as a task, so the event loop and heartbeat
+                    # are never blocked; only DB commands are, via db_maintenance_mode, while VACUUM
+                    # holds its EXCLUSIVE lock.
+                    #
+                    # Placed here on purpose: after _post_cycle_cleanup() and memtrace, and after the
+                    # maintenance_pending/ optimize_db_pending/force_cycle_pending checks above (which
+                    # `continue` early), so it never overlaps this cycle's cache cleanup or an
+                    # /admin-triggered maintenance, shutdown or immediate next cycle.
+                    #
+                    # last_db_maintenance is loaded from bot_metadata on the first cycle, so a restart
+                    # inside the 03:00 window doesn't run maintenance twice.
+                    QBcore.set_cycle_phase("sleep")
+                    _now_utc = datetime.now(timezone.utc)
+                    if CACHE.last_db_maintenance is None and CACHE.db_manager is not None:
+                        # First cycle after startup — hydrate from DB so a restart within
+                        # the 03:00 window does not re-trigger maintenance unnecessarily.
+                        _stored = await CACHE.db_manager.get_bot_metadata("last_db_maintenance")
+                        if _stored:
+                            try:
+                                CACHE.last_db_maintenance = datetime.fromisoformat(_stored)
+                            except ValueError:
+                                pass  # Malformed value — treat as never run
+                    # Due-check uses the UTC calendar date, not "elapsed > 20h", because
+                    # last_db_maintenance is shared with manual /admin Optimize DB /
+                    # Execute Nightly Maintenance runs (nightly_db_maintenance() persists
+                    # it unconditionally — see db_manager.py). A rolling-hours window meant
+                    # a manual/test run any time after ~07:00 UTC, followed by a same-day
+                    # restart (which re-hydrates from that fresh bot_metadata value), would
+                    # silently suppress that night's 03:00 UTC automatic run for up to 20h
+                    # (confirmed in prod 2026-08-09: a 17:16 UTC manual test run + evening
+                    # redeploy blocked the same night's automatic maintenance). Comparing
+                    # calendar dates instead only skips when maintenance (of any origin)
+                    # has already run *today*, which still covers the original restart-
+                    # within-the-same-window case while no longer being sensitive to what
+                    # time of day an unrelated manual run happened.
+                    _maint_due = (
+                        _now_utc.hour == 3
+                        and (
+                            CACHE.last_db_maintenance is None
+                            or CACHE.last_db_maintenance.date() != _now_utc.date()
+                        )
                     )
-                )
-                # --- Rolling hot->history DB migration (2026-09-01 redesign) ---
-                # Now has exactly ONE automatic consumer: the `if _maint_due` branch below,
-                # i.e. the nightly maintenance window, throttled to once per night. The
-                # opportunistic per-cycle chunk that used to live here as an `elif` was
-                # deleted — it fired every cycle a backlog remained and, on 2026-09-01,
-                # blocked Discord commands for 68% of a 14-hour span across 114 chunks that
-                # never completed. There is no longer a backlog for it to clear: the walk
-                # advances the cutoff ~1 day/night, so a night's work is ~1.2M rows rather
-                # than a month's ~38M landing on the 1st.
-                _migration_due = await is_history_migration_due()
-                if _maint_due and CACHE.db_manager is not None:
-                    # Pre-set timestamp so a later cycle in the same 03:xx window does not
-                    # re-trigger while the background task is still running.
-                    CACHE.last_db_maintenance = _now_utc
-                    _db_mgr = CACHE.db_manager  # capture non-None ref for the closure
-                    _run_migration = _migration_due
+                    # --- Rolling hot->history DB migration (2026-09-01 redesign) ---
+                    # Now has exactly ONE automatic consumer: the `if _maint_due` branch below,
+                    # i.e. the nightly maintenance window, throttled to once per night. The
+                    # opportunistic per-cycle chunk that used to live here as an `elif` was
+                    # deleted — it fired every cycle a backlog remained and, on 2026-09-01,
+                    # blocked Discord commands for 68% of a 14-hour span across 114 chunks that
+                    # never completed. There is no longer a backlog for it to clear: the walk
+                    # advances the cutoff ~1 day/night, so a night's work is ~1.2M rows rather
+                    # than a month's ~38M landing on the 1st.
+                    _migration_due = await is_history_migration_due()
+                    if _maint_due and CACHE.db_manager is not None:
+                        # Pre-set timestamp so a later cycle in the same 03:xx window does not
+                        # re-trigger while the background task is still running.
+                        CACHE.last_db_maintenance = _now_utc
+                        _db_mgr = CACHE.db_manager  # capture non-None ref for the closure
+                        _run_migration = _migration_due
 
-                    async def _nightly_maintenance_task() -> None:
-                        # The routine holds back update cycles itself, only for the steps
-                        # that need it. db_maintenance_mode=True (commands blocked) is set
-                        # inside nightly_db_maintenance().
-                        await run_nightly_maintenance_routine(_db_mgr, _run_migration)
+                        async def _nightly_maintenance_task() -> None:
+                            # The routine holds back update cycles itself, for its whole run.
+                            # db_maintenance_mode=True (commands blocked) is set inside
+                            # nightly_db_maintenance().
+                            await run_nightly_maintenance_routine(_db_mgr, _run_migration)
 
-                    QBcore.spawn_tracked("nightly-db-maintenance", _nightly_maintenance_task())
-                # Subtract cycle duration from the configured interval so the
-                # wall-clock period between cycle starts stays constant.
-                # Floor at 30s so a very long cycle never completely eliminates the
-                # idle window Discord heartbeats and interactions need.
-                _effective_sleep = max(30, sleep_interval - int(_cycle_elapsed))
-                logging.info(f"Sleeping for {_effective_sleep} seconds. (cycle took {_cycle_elapsed:.1f}s) Press CTRL+C now to terminate.")
-                _t_shutdown = asyncio.ensure_future(QBcore.shutdown_event.wait())
-                _t_force = asyncio.ensure_future(QBcore.force_cycle_event.wait())
+                        QBcore.spawn_tracked("nightly-db-maintenance", _nightly_maintenance_task())
+                    # Subtract cycle duration from the configured interval so the
+                    # wall-clock period between cycle starts stays constant.
+                    # Floor at 30s so a very long cycle never completely eliminates the
+                    # idle window Discord heartbeats and interactions need.
+                    _effective_sleep = max(30, sleep_interval - int(_cycle_elapsed))
+                    logging.info(f"Sleeping for {_effective_sleep} seconds. (cycle took {_cycle_elapsed:.1f}s) Press CTRL+C now to terminate.")
+                    _t_shutdown = asyncio.ensure_future(QBcore.shutdown_event.wait())
+                    _t_force = asyncio.ensure_future(QBcore.force_cycle_event.wait())
+                    try:
+                        _done, _pending = await asyncio.wait(
+                            {_t_shutdown, _t_force},
+                            timeout=_effective_sleep,
+                            return_when=asyncio.FIRST_COMPLETED,
+                        )
+                        for _t in _pending:
+                            _t.cancel()
+                        if _t_force in _done:
+                            QBcore.force_cycle_event.clear()
+                            logging.info("[CYCLE] Sleep phase interrupted by admin command — starting next cycle immediately.")
+                    except Exception:
+                        pass
+
+                # The wait for nightly DB maintenance is at the top of the loop (see there).
+                continue
+            except Exception as _post_ex:
+                # Anything after the cycle (maintenance-due check, deferred jobs, sleep) must
+                # never end periodic_main: an unhandled exception here once stopped all update
+                # cycles until a restart while Discord stayed connected (plan tracker-0164 §15).
+                logging.error(f"[CYCLE] Error after the update cycle, continuing: {_post_ex}", exc_info=True)
                 try:
-                    _done, _pending = await asyncio.wait(
-                        {_t_shutdown, _t_force},
-                        timeout=_effective_sleep,
-                        return_when=asyncio.FIRST_COMPLETED,
-                    )
-                    for _t in _pending:
-                        _t.cancel()
-                    if _t_force in _done:
-                        QBcore.force_cycle_event.clear()
-                        logging.info("[CYCLE] Sleep phase interrupted by admin command — starting next cycle immediately.")
-                except Exception:
+                    await asyncio.wait_for(QBcore.shutdown_event.wait(), timeout=backoff)
+                except asyncio.TimeoutError:
                     pass
-
-            # The wait for nightly DB maintenance is at the top of the loop (see there).
-            continue
+                backoff = min(backoff * 2, max_backoff)
+                continue
         QBcore.in_main_cycle = False
         QBcore.cycle_idle_event.set()  # signal: cycle finished (fallthrough)
 

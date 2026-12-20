@@ -88,7 +88,7 @@ BOT_VERSION: str = "1.3.51"
 # AGENTS.md.  BOT_VERSION answers "which release is this?";
 # BOT_BUILD answers "which edit of it is actually running?", which is the question that
 # matters when reading the server-machine's log after a file-copy deploy.
-BOT_BUILD: int = 235
+BOT_BUILD: int = 236
 
 # Coarse label of what the periodic update cycle is doing right now, written at phase
 # boundaries in ClashControl.py and read by the stall sampler (clashcontrol/loop_diagnostics.py,
@@ -786,11 +786,10 @@ cycle immediately. Cleared by periodic_main() after consuming the signal.
 db_maintenance_idle_event: asyncio.Event = asyncio.Event()
 db_maintenance_idle_event.set()  # starts set — no maintenance running
 """
-The update-cycle gate. Cleared by run_nightly_maintenance_routine() only for the steps that
-must not overlap a cycle: the archive file move and Steps 1-3 (checkpoint/VACUUM/ANALYZE,
-EXCLUSIVE lock). periodic_main() awaits it at the top of the loop. The history migration and
-the other data steps run alongside cycles; use nightly_routine_idle_event for "the routine
-is running".
+The update-cycle gate. Cleared by run_nightly_maintenance_routine() for its whole run
+(archive move, history migration, Steps 1-3 with the EXCLUSIVE lock), set again when it ends.
+periodic_main() awaits it at the top of the loop. Never release it for part of the routine:
+cycles alongside the migration failed on PROD (plan tracker-0164 §15).
 """
 
 nightly_routine_idle_event: asyncio.Event = asyncio.Event()

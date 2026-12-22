@@ -120,7 +120,7 @@ class TestLoadAllTempWarStats:
             cm.load_all_temp_war_stats()
 
         # Subscribed clan: full JSON parse ran, stats populated.
-        assert cm.temp_war_stats["#CL1"] == {"player1": {"stars": 3}}
+        assert cm.get_temp_war_stats("#CL1") == {"player1": {"stars": 3}}
         # Non-subscribed clan: Phase 1 metadata exists, but Phase 2 was skipped.
         assert "#CL2" not in cm.temp_war_stats
         assert "#CL1" in cm.temp_war_metadata

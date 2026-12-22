@@ -4327,6 +4327,11 @@ async def _format_clan_management_registrations(clan_tag: str, guild: discord.Gu
     guild_id = str(guild.id)
     guild_id_int = int(guild_id)
     
+    if not clan_tag:  # a guild without clans
+        return discord.Embed(
+            description=t('cwl.management.coordinators_no_clans', guild_id=guild_id_int), color=0x2B2D31
+        ), None, [], []
+
     # Get clan name
     clan_name = CACHE.get_clan_name(clan_tag, "Unknown Clan")
     
@@ -4620,6 +4625,15 @@ async def _format_clan_management_notifications(clan_tag: str, guild: discord.Gu
         f"{t('ui_components.war_notifications_display.channel_notifications_channel', guild_id=guild_id_int, channel=channel_display)}\n"
         f"{t('ui_components.war_notifications_display.channel_notifications_mentions', guild_id=guild_id_int, names=names_display)}\n\n"
     )
+
+    # A guild without clans: the channel settings still apply, there are no members to list.
+    if not clan_tag:
+        embed = discord.Embed(color=0x2B2D31)
+        embed.description = (
+            f"**{t('ui_components.war_notifications_display.title', guild_id=guild_id_int)}**\n\n"
+            f"{channel_section_text}{t('cwl.management.coordinators_no_clans', guild_id=guild_id_int)}"
+        )
+        return embed, None, [], []
 
     # Get current clan members from API (via cache)
     try:

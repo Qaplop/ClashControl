@@ -43,7 +43,7 @@ import logging
 import asyncio
 import re
 import time
-from typing import Dict, List, Optional, Tuple, Any
+from typing import Dict, Iterable, List, Optional, Tuple, Any
 from datetime import datetime, timezone
 import discord
 from clashcontrol.exceptions import (
@@ -291,7 +291,7 @@ async def check_wars_for_notifications() -> None:
         )
 
 
-def _war_may_notify(clan_tag: str, temp_stats: Dict[str, Any]) -> bool:
+def _war_may_notify(clan_tag: str, player_tags: Iterable[str]) -> bool:
     """Can this war produce a war reminder at all? Checked before its war_data is built.
 
     During uptime every clan Phase 1 fetches enters ``in_war_clan_tags``/``temp_war_stats``
@@ -304,15 +304,15 @@ def _war_may_notify(clan_tag: str, temp_stats: Dict[str, Any]) -> bool:
 
     Args:
         clan_tag: The in-war clan.
-        temp_stats: Its ``CACHE.temp_war_stats`` entry (player tag -> stats row).
+        player_tags: The players in its war (``CACHE.get_temp_war_player_tags()``).
 
     Returns:
         True when the clan is tracked or a member has reminders on or is watched.
     """
     if CACHE.is_tracked_clan(clan_tag):
         return True
-    for stats in temp_stats.values():
-        player_tag = str(stats.get("PlayerID") or "").lstrip("#")
+    for tag in player_tags:
+        player_tag = tag.lstrip("#")
         if player_tag and (
             player_tag in _notification_player_index
             or player_tag.upper() in _notification_watcher_index
@@ -363,11 +363,13 @@ def _get_active_wars() -> List[Tuple[str, str, Dict[str, Any]]]:
             CACHE.in_war_clan_tags.discard(clan_tag)
             continue
 
-        temp_stats = CACHE.temp_war_stats.get(clan_tag, {})
-        if not temp_stats:
+        # Filter on the player tags first: rebuilding the rows of every running war each cycle
+        # would be wasted work, few of them can notify anyone.
+        if not _war_may_notify(clan_tag, CACHE.get_temp_war_player_tags(clan_tag)):
             continue
 
-        if not _war_may_notify(clan_tag, temp_stats):
+        temp_stats = CACHE.get_temp_war_stats(clan_tag)
+        if not temp_stats:
             continue
 
         # WarID format in temp_war_stats: "{OPP_CLEAN}_{YYYYMMDDHHMM}"

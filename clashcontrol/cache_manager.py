@@ -63,6 +63,7 @@ from clashcontrol.constants import SECONDS_PER_HOUR, WAR_UPDATE_LEAGUES, normali
 from clashcontrol.config import CONFIG
 from clashcontrol.coc_health import coc_retry
 from clashcontrol.coc_cache import CoCClanCache
+from clashcontrol.war_rows import StoredWarRows, pack_war_rows, unpack_war_rows, war_row_player_tags
 
 # Maximum number of full war payload dicts kept in temp_war_objects at any time.
 # Each entry is ~61 KB (measured). Only tracked clans are cached (save_war_object), so the
@@ -461,7 +462,9 @@ class CacheManager:
         # See load_tracker_settings()/set_tracker_setting().
         self.tracker_settings: Dict[str, Optional[str]] = {}
         # Temporary war stats and clan history for in-memory management
-        self.temp_war_stats: Dict[str, Dict[str, Any]] = {}  # clan_tag -> player_tag -> stats
+        # clan_tag -> packed player rows (war_rows.py). Read with get_temp_war_stats() /
+        # get_temp_war_player_tags(), write with set_temp_war_stats().
+        self.temp_war_stats: Dict[str, StoredWarRows] = {}
         # Lightweight war metadata cached alongside temp_war_stats (state, start_time, end_time, type, is_cwl, war_tag, opponent_tag)
         # Populated at startup by load_all_temp_war_stats() and updated by set_temp_war_stats() / save_war_object().
         # Used by manage_war_files() and _scan_orphans() to avoid re-reading JSON files from disk.
@@ -2566,7 +2569,7 @@ class CacheManager:
                 for future in as_completed(futures):
                     clan_tag, stats, updated_meta, raw_obj = future.result()
                     if stats:
-                        self.temp_war_stats[clan_tag] = stats
+                        self.temp_war_stats[clan_tag] = pack_war_rows(stats)
                         loaded_stats_count += 1
                         logging.debug(
                             f"[TEMP-WAR-LOAD] {clan_tag}: {len(stats)} player stats"
@@ -2596,8 +2599,29 @@ class CacheManager:
     def get_temp_war_stats(self, clan_tag: str) -> Dict[str, Any]:
         """
         Get current war temp stats for a clan from in-memory cache.
+
+        Args:
+            clan_tag: The clan tag, with ``#``.
+
+        Returns:
+            Player tag -> stats row, empty without a running war. The rows are a copy: store
+            changes with set_temp_war_stats().
         """
-        return self.temp_war_stats.get(clan_tag, {})
+        stored = self.temp_war_stats.get(clan_tag)
+        return unpack_war_rows(stored) if stored else {}
+
+    def get_temp_war_player_tags(self, clan_tag: str) -> Iterable[str]:
+        """
+        Get the players in a clan's current war without rebuilding their stats rows.
+
+        Args:
+            clan_tag: The clan tag, with ``#``.
+
+        Returns:
+            The player tags, with ``#``; empty without a running war.
+        """
+        stored = self.temp_war_stats.get(clan_tag)
+        return war_row_player_tags(stored) if stored else ()
 
     def get_war_file_stats(self) -> Dict[str, int]:
         """
@@ -2662,7 +2686,7 @@ class CacheManager:
                       If None and stats is empty, metadata is also cleared.
         """
         if stats:
-            self.temp_war_stats[clan_tag] = stats
+            self.temp_war_stats[clan_tag] = pack_war_rows(stats)
         else:
             # Remove key entirely instead of storing empty dict to prevent
             # unbounded growth as new clans are discovered (81K → empty entries).

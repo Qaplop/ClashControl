@@ -5906,8 +5906,8 @@ def _build_guild_player_name_matches(guild_id: Optional[int], needle_lower: str)
     # a DB round-trip (and the asyncio.to_thread() wrapping it would require) to what's meant to
     # stay a small, always-in-memory, event-loop-safe pass (2026-08-18, Step 5 — this fallback
     # used to resolve via CACHE.player_name_index, retired in the same change).
-    for clan_tag, player_stats in CACHE.temp_war_stats.items():
-        for player_tag in player_stats:
+    for clan_tag in tuple(CACHE.temp_war_stats):  # snapshot: worker threads add and remove clans
+        for player_tag in CACHE.get_temp_war_player_tags(clan_tag):
             tag_to_clan[player_tag] = clan_tag
     # Source 3: cached clan members for guild clans (covers between-wars) — freshest source,
     # overwrites any stale name source 1 might hold.

@@ -101,7 +101,8 @@ CACHE.leaderboard_messages: Dict[str, Dict[str, Any]]  # message_key -> {message
 CACHE.subscriptions: Dict[str, Dict[str, List[Dict[str, Any]]]]  # guild_id -> channel_id -> subscription_list
 
 # War data
-CACHE.temp_war_stats: Dict[str, Dict[str, Any]]  # clan_tag -> player_tag -> stats
+CACHE.temp_war_stats: Dict[str, StoredWarRows]  # clan_tag -> packed player rows (clashcontrol/war_rows.py);
+# read via CACHE.get_temp_war_stats(tag) (a copy) / get_temp_war_player_tags(tag), write via set_temp_war_stats()
 CACHE.temp_war_metadata: Dict[str, Dict[str, str]]  # clan_tag -> {state, start_time, end_time, filepath}
 # filepath is the absolute path to the temp JSON, kept current by save_war_object().
 # Used by war_notifications._get_active_wars() to open files directly without glob.glob().

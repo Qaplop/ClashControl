@@ -7,6 +7,18 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-22 (1)  Build 238.
+- Tracker #0167: CACHE.temp_war_stats stores each clan's rows as packed tuples instead of one dict per
+  player (~700,000 on PROD, the cause of the 2.1-2.5 s gen-2 GC pauses); the collector ignores them.
+  Read through get_temp_war_stats() (a copy) or the new get_temp_war_player_tags().
+- CWL overview: both war-summary reads run in a thread (one blocked the event loop for 3 s).
+- Clan management panel in a guild without clans says to add a clan first instead of asking the CoC API
+  for an empty tag. Files: clashcontrol/war_rows.py (new), clashcontrol/cache_manager.py,
+  clashcontrol/war_notifications.py, clashcontrol/QBdiscocmdshelper.py, QBhelperfunctions.py,
+  QBdiscordcmds.py, QBcore.py, PERFORMANCE_TUNING.md, CODE_STRUCTURE.md, tests/unit/test_war_rows.py,
+  tests/unit/test_cwlinfo_and_empty_clan_panel.py. Plan: plans/tracker-0167-packed-war-rows.md.
+  Full suite: 4287 passed.
+
 2026-12-20 (2)  Build 237.
 - /status "Linked CoC accounts" no longer counts the UNASSIGNED pool (unlinked clan members the clan poll
   adds; 8,663 of 9,065 rows on PROD). Files: clashcontrol/db_manager.py, QBcore.py,

@@ -1051,6 +1051,24 @@ the temp file. Rule for new code: anything that walks a war cache every cycle mu
 clans it needs, and a performance check must compare a cycle after a day of uptime, never only
 the first hour after a restart.
 
+## Current-war rows are packed tuples: GC cost by object type (tracker #0167)
+
+`CACHE.temp_war_stats` holds one row per player of every running war of every polled clan. It
+fills within about a day of uptime and levels off at ~28,000 clans, ~700,000 rows. As dicts those
+were 90 % of the live objects (`[HEAP-CENSUS]`) and drove the 2.1-2.5 s gen-2 pauses.
+
+`clashcontrol/war_rows.py` stores each clan as nested plain tuples of strings and numbers.
+CPython stops tracking such tuples once a collection has seen them, so they cost later
+collections nothing. DEV measurement, 28,000 clans x 25 players, Python 3.14: 728,001 tracked
+objects, 80 ms per full collection and 473 MB as dicts; 37 objects, below 1 ms and 236 MB packed.
+
+Rows of untracked clans must stay available: a member with war reminders on can play in a clan
+no guild tracks, and "tracked clans only" would silently drop that member's DMs.
+
+Rules: read through `CACHE.get_temp_war_stats()` (a copy) or `get_temp_war_player_tags()` (no
+rows rebuilt; use it for anything that walks all clans), write through `set_temp_war_stats()`.
+A large cache of flat records belongs in plain tuples, not in dicts, lists or dataclasses.
+
 ## Leaderboard pass: render only what changed (tracker #0164, Build 232)
 
 The leaderboard pass reposts the same content every cycle, so its cost is mostly recomputing

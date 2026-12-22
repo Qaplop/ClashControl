@@ -1131,7 +1131,7 @@ def _fmt_ws_destruction(value: float) -> str:
     return "?" if value < 0 else f"{value:.1f}"
 
 
-def _generate_cwlinfo_archive_embeds(clan_tag: str) -> List[discord.Embed]:
+async def _generate_cwlinfo_archive_embeds(clan_tag: str) -> List[discord.Embed]:
     """
     Build a single CWL season overview embed from the war_summary DB table.
     All rounds are formatted as text in the embed description.
@@ -1144,8 +1144,10 @@ def _generate_cwlinfo_archive_embeds(clan_tag: str) -> List[discord.Embed]:
     if not CACHE.db_manager:
         return []
 
-    summaries: List[Dict[str, Any]] = CACHE.db_manager.get_war_summaries_sync(  # type: ignore[union-attr]
-        clan_tag, is_cwl=True
+    # Only the DB read goes to a thread: _resolve_war_league() below schedules a task on the
+    # running event loop.
+    summaries: List[Dict[str, Any]] = await asyncio.to_thread(
+        CACHE.db_manager.get_war_summaries_sync, clan_tag, is_cwl=True
     )
     if not summaries:
         return []
@@ -1886,16 +1888,16 @@ async def generate_cwlinfo_embeds(clan_tag: str, comp_mode: bool = False) -> Lis
     if CACHE.db_manager is not None and await asyncio.to_thread(
         CACHE.db_manager.is_latest_cwl_season_ended_sync, clan_tag
     ):
-        return _generate_cwlinfo_archive_embeds(clan_tag)
+        return await _generate_cwlinfo_archive_embeds(clan_tag)
 
     try:
         league_group: Any = await CACHE.get_league_group(clan_tag)
     except Exception as lg_ex:
         logging.info(f"[CWL-INFO] Could not fetch league group for {clan_tag}: {lg_ex}")
-        return _generate_cwlinfo_archive_embeds(clan_tag)
+        return await _generate_cwlinfo_archive_embeds(clan_tag)
 
     if not league_group:
-        return _generate_cwlinfo_archive_embeds(clan_tag)
+        return await _generate_cwlinfo_archive_embeds(clan_tag)
 
     clan_name: str = CACHE.get_clan_name(clan_tag, clan_tag) or clan_tag
     my_clan_url: str = coc_clan_profile_url(clan_tag)
@@ -1917,7 +1919,7 @@ async def generate_cwlinfo_embeds(clan_tag: str, comp_mode: bool = False) -> Lis
             f"[CWL-INFO] League group for {clan_tag} is incomplete "
             f"(season='{season}', clans={len(group_clan_map)}) — falling back to archive"
         )
-        return _generate_cwlinfo_archive_embeds(clan_tag)
+        return await _generate_cwlinfo_archive_embeds(clan_tag)
 
     our_eligible: Any = group_clan_map.get(clan_tag)
     our_eligible_members: List[Any] = list(getattr(our_eligible, 'members', []) or []) if our_eligible else []
@@ -1938,7 +1940,9 @@ async def generate_cwlinfo_embeds(clan_tag: str, comp_mode: bool = False) -> Lis
     _db_season_rows: List[Dict[str, Any]] = []
     if CACHE.db_manager:
         try:
-            _all_cwl = CACHE.db_manager.get_war_summaries_sync(clan_tag, is_cwl=True)
+            _all_cwl = await asyncio.to_thread(
+                CACHE.db_manager.get_war_summaries_sync, clan_tag, is_cwl=True
+            )
             _db_season_rows = [r for r in _all_cwl if str(r.get('cwl_season') or '') == season]
         except Exception as _dex:
             logging.debug(f"[CWL-INFO] DB season rows load failed: {_dex}")

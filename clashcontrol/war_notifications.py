@@ -177,7 +177,8 @@ async def check_wars_for_notifications() -> None:
             _nsettings = _udata.get("notification_settings", {})
             _war_on = _nsettings.get("war_reminders", False)
             _raid_on = _nsettings.get("raid_reminders", False)
-            if _war_on or _raid_on:
+            # Unlinked players have nobody to DM; indexing them would build their wars for nothing.
+            if (_war_on or _raid_on) and _disc_id != "UNASSIGNED":
                 for _p in _udata.get("players", []):
                     _tc = _p.get("player_tag", "").lstrip("#")
                     if _tc:

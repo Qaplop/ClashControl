@@ -1038,8 +1038,9 @@ can run outside a cycle and saves/restores the label directly.
 ## Costs that grow with uptime: per-cycle work over the war caches (tracker #0164)
 
 Phase 1 fetches far more clans than are tracked, and every fetched in-war clan enters
-`CACHE.in_war_clan_tags` / `temp_war_stats`. The startup loader only fills them for tracked
-clans (`has_active_subscriptions`), so a restart hides any per-cycle cost that walks them: on
+`CACHE.in_war_clan_tags` / `temp_war_stats`. The startup loader only fills the rows for tracked
+clans (`has_active_subscriptions`) and for clans of players with war reminders on or watched as
+buddies (`_clans_of_reminder_players()`), so a restart hides any per-cycle cost that walks them: on
 PROD (Build 228, 2026-12-15) the war-notification pass grew from 0.2 s after a restart to
 14-17 s CPU per cycle after a day (`active_wars` 242 -> 27,600), and `temp_war_objects` from 289
 to 32,468 payloads, which tripled the live heap and lengthened the gen-2 GC pauses to 7-9 s.

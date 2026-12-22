@@ -7,6 +7,16 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-22 (2)  Build 239.
+- After a restart, war reminder DMs for players in clans no server tracks were lost until the clan was
+  fetched again (up to a day). The startup loader now also reads the war files of the clans where players
+  with reminders on, or watched as buddies, currently play (~40 clans on PROD).
+- Unlinked players no longer count as reminder recipients (their DM was dropped later anyway), so
+  [NOTIFY-TIMING] active_wars shows only wars that can notify someone. Files:
+  clashcontrol/cache_manager.py, clashcontrol/war_notifications.py, QBcore.py, PERFORMANCE_TUNING.md,
+  tests/unit/test_reminder_startup_load.py, tests/unit/test_db_errors_phase5.py.
+  Full suite: 4290 passed.
+
 2026-12-22 (1)  Build 238.
 - Tracker #0167: CACHE.temp_war_stats stores each clan's rows as packed tuples instead of one dict per
   player (~700,000 on PROD, the cause of the 2.1-2.5 s gen-2 GC pauses); the collector ignores them.

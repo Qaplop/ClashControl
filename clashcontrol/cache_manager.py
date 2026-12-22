@@ -2358,6 +2358,34 @@ class CacheManager:
             logging.error(f"[PLAYER-API-ERROR] Failed to fetch {player_tag}: {e}")
             return {}
 
+    def _clans_of_reminder_players(self) -> Set[str]:
+        """The clans whose war can send a member a reminder DM although no guild tracks the clan.
+
+        That is the current clan of every linked player whose owner has war reminders on, and of
+        every player watched as a buddy. Players without a known current clan are not covered.
+
+        Returns:
+            The clan tags, with ``#``; tracked clans may be included.
+        """
+        clan_by_player: Dict[str, str] = {}
+        watched: Set[str] = set()
+        clans: Set[str] = set()
+        for discord_id, user in self.user_accounts.items():
+            reminders_on = discord_id != "UNASSIGNED" and bool(
+                (user.get("notification_settings") or {}).get("war_reminders", False)
+            )
+            for player in user.get("players") or []:
+                clan_tag = player.get("current_clan_tag")
+                if not clan_tag:
+                    continue
+                clan_by_player[str(player.get("player_tag") or "").upper()] = clan_tag
+                if reminders_on:
+                    clans.add(clan_tag)
+            for buddy in user.get("watched_players") or []:
+                watched.add(str(buddy.get("player_tag") or "").upper())
+        clans.update(clan_by_player[tag] for tag in watched if tag in clan_by_player)
+        return clans
+
     def load_all_temp_war_stats(self) -> None:
         """
         Load all current war temp stats for all clans into memory.
@@ -2380,25 +2408,28 @@ class CacheManager:
             war_ended counts. We leave state = "in_war" universally; save_war_object()
             corrects it to the real state after the first API poll.
 
-        Phase 2 — Selective full stats parse (JSON reads for subscribed clans only):
+        Phase 2 — Selective full stats parse (JSON reads for a few clans only):
             Reads JSON and calls _load_war_data_from_json() ONLY for:
             - Subscribed clans (has_active_subscriptions=True) — needed for channel/DM
               notifications and leaderboards immediately after restart.
+            - Clans of players with war reminders on or watched as a buddy
+              (_clans_of_reminder_players()) — their DMs don't depend on a subscription, and
+              Phase 1 can take most of a day to fetch an untracked clan again. Rows only;
+              the full payload stays limited to subscribed clans.
             All other clans get temp_war_stats = {} and temp_war_objects = {} until
-            Phase-3 repopulates them after the first update cycle (~5-10 min).
+            Phase-3 repopulates them when the clan is next fetched, up to a day later.
             This is safe because:
-            - War notifications (_get_active_wars) already skip clans with empty stats
-              and notifications are never sent for non-subscribed clans anyway.
+            - No other clan's war can notify anyone (_war_may_notify).
             - manage_war_files, Phase-3B skip-until, and throttle-exemption all use
               temp_war_metadata only (populated in Phase 1 for all clans).
-            - /currentwar player search has a ~5-min cold-start gap for non-subscribed
+            - /currentwar player search has the same cold-start gap for non-subscribed
               clans — acceptable trade-off vs. parsing 44K-100K JSON files at startup.
             The JSON-sourced metadata overrides the filename estimate for Phase-2 clans.
 
             WHY the old "within-6h window" condition was removed:
             The time window was intended to pre-load stats for clans about to end their
-            war (for notifications). But notifications only go to subscribed clans, so
-            pre-loading non-subscribed clans' stats for that window was wasted work.
+            war (for notifications). But most of those clans' wars notify nobody, so
+            pre-loading their stats for that window was wasted work.
             During CWL season nearly all 44K-100K temp files are for genuinely ongoing
             wars, so the time window matched almost everything — defeating its purpose.
 
@@ -2449,6 +2480,7 @@ class CacheManager:
             tag for tag, data in self.clan_name_cache.items()
             if bool(data.get('has_active_subscriptions', False))
         }
+        reminder_tags: Set[str] = self._clans_of_reminder_players() - subscribed_tags
 
         clans_needing_full_parse: List[Tuple[str, str]] = []  # (clan_tag, filepath)
         loaded_meta_count = 0
@@ -2520,11 +2552,9 @@ class CacheManager:
             if state == "in_war":
                 self.in_war_clan_tags.add(clan_tag)
 
-            # Phase 2: only subscribed clans need full JSON parse at startup.
-            # Non-subscribed clans get temp_war_stats={} until Phase-3 repopulates
-            # them after the first update cycle (~5-10 min). War notifications and
-            # leaderboards only apply to subscribed clans, so nothing is missed.
-            if clan_tag in subscribed_tags:
+            # Phase 2: leaderboards need the subscribed clans, reminder DMs also the clans of
+            # reminder players. All others get rows when Phase 3 next processes them.
+            if clan_tag in subscribed_tags or clan_tag in reminder_tags:
                 clans_needing_full_parse.append((clan_tag, filepath))
 
         # ── Phase 2: selective JSON parse ────────────────────────────────────────────
@@ -2575,7 +2605,7 @@ class CacheManager:
                             f"[TEMP-WAR-LOAD] {clan_tag}: {len(stats)} player stats"
                         )
                     # Cache full war object for get_current_war_data()
-                    if raw_obj:
+                    if raw_obj and clan_tag in subscribed_tags:
                         self.temp_war_objects[clan_tag] = raw_obj
                     # Override filename-derived metadata with exact JSON values
                     if updated_meta:
@@ -2593,7 +2623,8 @@ class CacheManager:
         logging.info(
             f"[TEMP-WAR-LOAD] Total temp war files: {loaded_meta_count} clans (metadata read from filenames). "
             f"Full JSON parse: {loaded_stats_count}/{len(clans_needing_full_parse)} clans "
-            f"({len(subscribed_tags)} subscribed — non-subscribed clans repopulated by first update cycle)."
+            f"({len(subscribed_tags)} subscribed, {len(reminder_tags)} more with reminder players — "
+            f"all others are filled in as the update cycles fetch them)."
         )
 
     def get_temp_war_stats(self, clan_tag: str) -> Dict[str, Any]:

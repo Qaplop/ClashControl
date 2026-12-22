@@ -110,6 +110,7 @@ class TestLoadAllTempWarStats:
         }
         cm.in_war_clan_tags = set()
         cm.temp_war_objects = {}
+        cm.user_accounts = {}
 
         def mock_load(clan_tag, **kwargs):
             if clan_tag == "#CL1":
@@ -137,6 +138,7 @@ class TestLoadAllTempWarStats:
         cm.clan_name_cache = {}
         cm.in_war_clan_tags = set()
         cm.temp_war_objects = {}
+        cm.user_accounts = {}
 
         with patch("QBcsvhandling._load_war_data_from_json"):
             cm.load_all_temp_war_stats()

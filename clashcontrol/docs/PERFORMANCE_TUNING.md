@@ -1062,6 +1062,7 @@ were 90 % of the live objects (`[HEAP-CENSUS]`) and drove the 2.1-2.5 s gen-2 pa
 CPython stops tracking such tuples once a collection has seen them, so they cost later
 collections nothing. DEV measurement, 28,000 clans x 25 players, Python 3.14: 728,001 tracked
 objects, 80 ms per full collection and 473 MB as dicts; 37 objects, below 1 ms and 236 MB packed.
+On PROD gen-2 pauses fell from 2.02 s to 1.02 s on average, live objects from ~800,000 to 143,652.
 
 Rows of untracked clans must stay available: a member with war reminders on can play in a clan
 no guild tracks, and "tracked clans only" would silently drop that member's DMs.

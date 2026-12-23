@@ -1,6 +1,6 @@
 # Tracker #0167: gen-2 GC pauses from the current-war rows
 
-**Status:** implemented in Build 238, waiting for PROD measurement.
+**Status:** implemented in Build 238, confirmed on PROD (table at the end).
 
 ## Finding
 
@@ -31,7 +31,14 @@ no file is read on demand.
 - Clan management panel in a guild without clans: no CoC API lookup with an empty tag; it says
   that a clan must be added first.
 
-## To verify on PROD after 24-48 h
+## Result on PROD (Build 239, 24 h uptime, 2026-12-23)
 
-Live objects and gen-2 pauses against 771,574-816,535 objects and 2.1-2.5 s; RSS against
-1,450-1,600 MB; a war reminder DM for a member in an untracked clan.
+| | Build 237 | Build 239 |
+|---|---|---|
+| live objects in the nightly census | 771,574 (21 h), 816,535 (45 h) | 143,652 (19 h) |
+| gen-2 pauses, average / longest | 2.02 s / 2.51 s | 1.02 s / 1.28 s |
+| event-loop stalls of 2 s or more | 18 in 49 h | 0 in 24 h |
+| RSS | 1,450-1,600 MB | 1,397 MB |
+
+Gen-1 pauses did not change (~1.04 s on average): they come from the garbage each cycle makes,
+not from the cached rows. Reminder DMs for a player in an untracked clan arrived.

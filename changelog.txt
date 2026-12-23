@@ -26,7 +26,7 @@ Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-0
   for an empty tag. Files: clashcontrol/war_rows.py (new), clashcontrol/cache_manager.py,
   clashcontrol/war_notifications.py, clashcontrol/QBdiscocmdshelper.py, QBhelperfunctions.py,
   QBdiscordcmds.py, QBcore.py, PERFORMANCE_TUNING.md, CODE_STRUCTURE.md, tests/unit/test_war_rows.py,
-  tests/unit/test_cwlinfo_and_empty_clan_panel.py. Plan: plans/tracker-0167-packed-war-rows.md.
+  tests/unit/test_cwlinfo_and_empty_clan_panel.py. Plan: plans/implemented/tracker-0167-packed-war-rows.md.
   Full suite: 4287 passed.
 
 2026-12-20 (2)  Build 237.

@@ -444,10 +444,8 @@ def format_issues_message(
         footer_parts.append(t("permissions.warning_fix_manage_roles", guild_id=guild_id, user_id=user_id))
     footer_parts.append(t("permissions.warning_footer", guild_id=guild_id, user_id=user_id))
     # Tracker #0151: /setup shows every permission gap of the server, with the why and the fix.
-    from clashcontrol.QBdiscocmdshelper import command_mention
-    footer = " ".join(footer_parts) + "\n" + t(
-        "permissions.warning_setup_hint", guild_id=guild_id, user_id=user_id, setup=command_mention("setup"),
-    )
+    from clashcontrol.QBdiscocmdshelper import setup_hint
+    footer = " ".join(footer_parts) + "\n" + setup_hint(guild_id, user_id)
     lines: List[str] = []
     budget = limit_chars - len(header) - len(footer) - 40
     for i, issue in enumerate(issues):

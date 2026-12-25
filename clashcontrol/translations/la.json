@@ -33,7 +33,7 @@
     "choose_action": "Elige actionem...",
     "modal_placeholder_player_name": "Pars nominis lusoris (subchorda) sufficiet...",
     "modal_placeholder_api_token": "Describe ex Optionibus CoC > Plures Optiones > Ostende signum API > Describe",
-    "no_clans_available": "Nullae gentes ad eligendum in hoc servitore praesto sunt.",
+    "no_clans_available": "⚠️ Hic servitor nondum gentes institutas habet, itaque nullae rationes ad eligendum adsunt.",
     "no_linkable_players": "Nulli lusores coniungibiles in ullis gentibus subscriptis inventi sunt.\nAut nulla adhuc data belli/historiae recentia sunt, aut omnes lusores noti iam in ratione tua iuncti et verificati sunt.",
     "select_player": "Elige lusorem…",
     "too_many_matches_clan": "Inventi sunt {count} lusores cum '{substring}' congruentes. Elige gentem ut numerum minuas:",
@@ -311,7 +311,7 @@
       "clan management": {
         "short": "Configuratio centralis servitoris et gentium",
         "title": "👥 Mandatum Clan Management",
-        "detailed": "Aperi tabulam interactivam moderationis gentis. Ostendit omnes sodales gentis cum gradu Curiae et statu iunctionis Discord. Index electionis gentis permittit inter omnes gentes huic servitori subscriptas mutare. Visus gentem maxime activam automatice eligit.\n\n**Usus:**\n`/clan management`\n\n**Modi (per indicem eligibiles):**\n• ⚙️ Configuratio Basica — Lingua servitoris, canalis nuntiationis belli, et optiones automati\n• 🔗 Moderare Inscriptiones — Ostendit omnes sodales gentis cum statu verificato/inscripto/non-inscripto; bulla Iungere Rationes cursum paginatum aperit ad lusores non iunctos usoribus Discord iungendos\n• ⚔️ Moderare Nuntiationes Belli — Configura optiones nuntiationis impetus belli per lusorem (tota gens vel unus usor)\n• 🎭 Moderare Ordines Servitoris — Activa/inactiva systema ordinum automaticum, configura ordines CoC et ordines gentis\n• 🏰 Moderare Familias Gentium — Crea, muta, et dele familias gentium; moderare assignationes gentium sodalium\n\n**Notae:**\n• Tantum administratores servitoris cum bullis et indicibus interagere possunt\n• Visus publice publicatur (non temporarie) et quodvis nuntium prius moderationis gentis in canali substituit\n• Visus post 30 minuta expirat et nuntium automatice deletur"
+        "detailed": "Aperi tabulam interactivam moderationis gentis. Ostendit omnes sodales gentis cum gradu Curiae et statu iunctionis Discord. Index electionis gentis permittit inter omnes gentes huic servitori subscriptas mutare. Visus gentem maxime activam automatice eligit.\n\n**Usus:**\n`/clan management`\n\n**Modi (per indicem eligibiles):**\n• ⚙️ Configuratio Basica — Lingua servitoris, canalis nuntiationis belli, et optiones automati\n• 🔗 Moderare Inscriptiones — Ostendit omnes sodales gentis cum statu verificato/inscripto/non-inscripto; bulla Iungere Rationes cursum paginatum aperit ad lusores non iunctos usoribus Discord iungendos\n• ⚔️ Moderare Nuntiationes Belli — Configura optiones nuntiationis impetus belli per lusorem (tota gens vel unus usor)\n• 🎭 Moderare Ordines Servitoris — Activa/inactiva systema ordinum automaticum, configura ordines CoC et ordines gentis\n• 🏰 Moderare Familias Gentium — Crea, muta, et dele familias gentium; moderare assignationes gentium sodalium\n\n**Notae:**\n• Tantum administratores servitoris cum bullis et indicibus interagere possunt\n• Visus publice publicatur (non temporarie) et quodvis nuntium prius moderationis gentis in canali substituit\n• Visus post 30 minuta expirat et nuntium automatice deletur\n• Etiam sine gente sodali operatur: primam adde sub ⚙️ Configuratio Basica → ⚔️ Gentes Sodales. /setup omnia quae adhuc desunt ostendit"
       },
       "cwl preferences": {
         "short": "Praeferentias tuas personales CWL / ligae constitue",
@@ -456,6 +456,7 @@
       "bot_missing_permissions": "🤖 **Mihi licentiae desunt:** {perms}\nQuaeso administratorem roga ut mihi has licentias praebeat.",
       "rate_limited": "🐌 **Limes ratae API Discord attinctus!** Quaeso paulisper mane et rursus conare.",
       "access_denied": "🚫 **Accessus negatus!** Fieri potest ut mihi licentiae pro hac actione desint.",
+      "member_setup_hint": "🛠️ Administrator servitoris? {setup} adhibe ut videas quid desit et quomodo emendes.",
       "not_found": "❓ **Non inventum!** Res petita non exsistit.",
       "discord_server_error": "💥 **Error servitoris Discord!** Quaeso postea rursus conare.",
       "timeout_error": "⏰ **Operatio expiravit!** Petitio nimis diu processa est.",
@@ -692,6 +693,7 @@
       "button_toggle_clan_roles_disable": "🔴 Inactiva Ordines Gentis",
       "button_toggle_clan_roles_enable": "🟢 Activa Ordines Gentis",
       "button_member_clans": "⚔️ Gentes Sodales",
+      "no_member_clan": "⚠️ **Nulla gens sodalis adhuc.** Fere omnia hic gentibus sodalibus nituntur. Gentem tuam adde sub {mode_config} → **{member_clans}**.",
       "cwl_removal_conflict_prompt": "⚠️ Haec mutatio sequentes gentes removet, sed adhuc in ordine CWL activo participantes notatae sunt:\n{clans}\n\nEas et ex servitore **et** ex ordine CWL removere? Hoc revocari non potest.",
       "button_confirm_cwl_removal": "Ita, remove ex servitore et CWL",
       "button_cancel_cwl_removal": "Cancella — nihil muta",
@@ -1216,7 +1218,6 @@
       "signups_block_title": "Inscriptiones",
       "button_configure_clans": "Configura Gentes Participantes",
       "button_manage_coordinators": "Modera Coordinatores CWL",
-      "coordinators_no_clans": "⚠️ Nullae gentes adhuc pro hoc servitore configuratae — primum unam per Moderationem Familiarum Gentium adde.",
       "coordinators_header": "**Coordinatores CWL**\n\nCoordinator CWL gentis est persona quae **CWL intra ludum pro illa gente incipit** et pro ea toto tempore responsabilis est, ergo **Dux vel Vice-Dux in ludo** esse debet, non tantum in Discord.\n\nElige gentem, deinde usque ad 2 usores Discord ut Coordinatores eius CWL serviant. Configuratio permanens per gentem, independens ab ullo tempore singulo — semel constituta, automatice ad omnem mensem CWL fertur.\n\n💡 Si index adhuc apertus est, premendo 'Serva Configurationem' tantum eum claudit — nondum servat. Preme rursus 'Serva Configurationem' cum index clausus est.",
       "table_header_coordinators": "Coordinatores",
       "table_header_coordinator_role": "Ordo",

@@ -246,8 +246,9 @@ async def _show_player_search_modal(interaction: discord.Interaction, guild_id: 
 
     if not clans_in_guild:
         user_id_local = str(interaction.user.id)
-        guild_id_for_t = interaction.guild.id if interaction.guild else None
-        message = t('playerregistration.no_clans_available', user_id=user_id_local, guild_id=guild_id_for_t)
+        from clashcontrol.QBdiscocmdshelper import member_setup_hint
+        message = (t('playerregistration.no_clans_available', user_id=user_id_local, guild_id=guild_id)
+                   + "\n" + member_setup_hint(guild_id, user_id_local))
         await interaction.response.send_message(message, ephemeral=True)
         return
     

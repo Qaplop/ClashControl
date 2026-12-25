@@ -33,7 +33,7 @@
     "choose_action": "Elige una acción...",
     "modal_placeholder_player_name": "Con parte del nombre del jugador (subcadena) será suficiente...",
     "modal_placeholder_api_token": "Copiar de Ajustes de CoC > Más ajustes > Mostrar token de API > Copiar",
-    "no_clans_available": "No hay clanes disponibles para seleccionar en este servidor.",
+    "no_clans_available": "⚠️ Este servidor aún no tiene clanes configurados, así que no hay cuentas para elegir.",
     "no_linkable_players": "No se encontraron jugadores vinculables en ningún clan suscrito.\nO no hay datos recientes de guerra/historial todavía, o todos los jugadores conocidos ya están vinculados y verificados en tu cuenta.",
     "select_player": "Selecciona un jugador…",
     "too_many_matches_clan": "Se encontraron {count} jugadores que coinciden con '{substring}'. Selecciona un clan para acotar:",
@@ -311,7 +311,7 @@
       "clan management": {
         "short": "Configuración central del servidor y de los clanes",
         "title": "👥 Comando Clan Management",
-        "detailed": "Abre el panel interactivo de gestión del clan. Muestra a todos los miembros del clan con su nivel de Ayuntamiento y estado de vinculación con Discord. Un desplegable selector de clan permite cambiar entre todos los clanes suscritos a este servidor. La vista selecciona automáticamente el clan más activo.\n\n**Uso:**\n`/clan management`\n\n**Modos (seleccionables mediante desplegable):**\n• ⚙️ Configuración Básica — Idioma del servidor, canal de notificaciones de guerra y ajustes del bot\n• 🔗 Gestionar Registros — Muestra todos los miembros del clan con estado verificado/registrado/no registrado; el botón Vincular Cuentas abre un flujo paginado para vincular jugadores sin vincular a usuarios de Discord\n• ⚔️ Gestionar Notificaciones de Guerra — Configura los ajustes de notificación de ataques de guerra por jugador (todo el clan o un solo usuario)\n• 🎭 Gestionar Roles del Servidor — Activar/desactivar el sistema de roles automático, configurar roles de CoC y roles de clan\n• 🏰 Gestionar Familias de Clanes — Crear, editar y eliminar familias de clanes; gestionar asignaciones de clanes miembros\n\n**Notas:**\n• Solo los administradores del servidor pueden interactuar con los botones y desplegables\n• La vista se publica públicamente (no de forma efímera) y reemplaza cualquier mensaje anterior de gestión de clan en el canal\n• La vista caduca a los 30 minutos y el mensaje se elimina automáticamente"
+        "detailed": "Abre el panel interactivo de gestión del clan. Muestra a todos los miembros del clan con su nivel de Ayuntamiento y estado de vinculación con Discord. Un desplegable selector de clan permite cambiar entre todos los clanes suscritos a este servidor. La vista selecciona automáticamente el clan más activo.\n\n**Uso:**\n`/clan management`\n\n**Modos (seleccionables mediante desplegable):**\n• ⚙️ Configuración Básica — Idioma del servidor, canal de notificaciones de guerra y ajustes del bot\n• 🔗 Gestionar Registros — Muestra todos los miembros del clan con estado verificado/registrado/no registrado; el botón Vincular Cuentas abre un flujo paginado para vincular jugadores sin vincular a usuarios de Discord\n• ⚔️ Gestionar Notificaciones de Guerra — Configura los ajustes de notificación de ataques de guerra por jugador (todo el clan o un solo usuario)\n• 🎭 Gestionar Roles del Servidor — Activar/desactivar el sistema de roles automático, configurar roles de CoC y roles de clan\n• 🏰 Gestionar Familias de Clanes — Crear, editar y eliminar familias de clanes; gestionar asignaciones de clanes miembros\n\n**Notas:**\n• Solo los administradores del servidor pueden interactuar con los botones y desplegables\n• La vista se publica públicamente (no de forma efímera) y reemplaza cualquier mensaje anterior de gestión de clan en el canal\n• La vista caduca a los 30 minutos y el mensaje se elimina automáticamente\n• También funciona sin un clan miembro: añade el primero en ⚙️ Configuración Básica → ⚔️ Clanes Miembros. /setup muestra todo lo que aún falta"
       },
       "cwl preferences": {
         "short": "Establece tus preferencias personales de LGC / liga",
@@ -456,6 +456,7 @@
       "bot_missing_permissions": "🤖 **Me faltan permisos:** {perms}\nPide a un administrador que me conceda estos permisos.",
       "rate_limited": "🐌 **¡Límite de peticiones de la API de Discord alcanzado!** Espera un momento e inténtalo de nuevo.",
       "access_denied": "🚫 **¡Acceso denegado!** Puede que me falten permisos para esta acción.",
+      "member_setup_hint": "🛠️ ¿Administras este servidor? Usa {setup} para ver qué falta y cómo solucionarlo.",
       "not_found": "❓ **¡No encontrado!** El recurso solicitado no existe.",
       "discord_server_error": "💥 **¡Error del servidor de Discord!** Inténtalo de nuevo más tarde.",
       "timeout_error": "⏰ **¡La operación agotó el tiempo de espera!** La petición tardó demasiado en completarse.",
@@ -692,6 +693,7 @@
       "button_toggle_clan_roles_disable": "🔴 Desactivar Roles de Clan",
       "button_toggle_clan_roles_enable": "🟢 Activar Roles de Clan",
       "button_member_clans": "⚔️ Clanes Miembros",
+      "no_member_clan": "⚠️ **Aún no hay ningún clan miembro.** Casi todo aquí funciona con tus clanes miembros. Añade tu clan en {mode_config} → **{member_clans}**.",
       "cwl_removal_conflict_prompt": "⚠️ Este cambio elimina el/los siguiente(s) clan(es), pero todavía están marcados como participantes en una alineación de LGC activa:\n{clans}\n\n¿Eliminarlos del servidor **y** de la alineación de LGC? Esto no se puede deshacer.",
       "button_confirm_cwl_removal": "Sí, eliminar del servidor y de la LGC",
       "button_cancel_cwl_removal": "Cancelar — no cambiar nada",
@@ -1216,7 +1218,6 @@
       "signups_block_title": "Inscripciones",
       "button_configure_clans": "Configurar Clanes Participantes",
       "button_manage_coordinators": "Gestionar Coordinadores de LGC",
-      "coordinators_no_clans": "⚠️ Aún no hay clanes configurados para este servidor — añade uno primero mediante Gestión de Familias de Clanes.",
       "coordinators_header": "**Coordinadores de LGC**\n\nEl Coordinador de LGC de un clan es la persona que **inicia la LGC en el juego** para ese clan y es responsable de él durante toda la temporada, así que debe ser **Líder o Colíder en el juego**, no solo en Discord.\n\nSelecciona un clan, y luego hasta 2 usuarios de Discord para servir como sus Coordinadores de LGC. Configuración permanente por clan, independiente de cualquier temporada concreta — se establece una vez y se traslada automáticamente a cada mes de LGC.\n\n💡 Si un desplegable sigue abierto, hacer clic en 'Guardar Configuración' solo lo cierra — todavía no guarda. Vuelve a hacer clic en 'Guardar Configuración' una vez cerrado el desplegable.",
       "table_header_coordinators": "Coordinadores",
       "table_header_coordinator_role": "Rol",

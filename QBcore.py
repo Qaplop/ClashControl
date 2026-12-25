@@ -88,7 +88,7 @@ BOT_VERSION: str = "1.3.52"
 # AGENTS.md.  BOT_VERSION answers "which release is this?";
 # BOT_BUILD answers "which edit of it is actually running?", which is the question that
 # matters when reading the server-machine's log after a file-copy deploy.
-BOT_BUILD: int = 239
+BOT_BUILD: int = 240
 
 # Coarse label of what the periodic update cycle is doing right now, written at phase
 # boundaries in ClashControl.py and read by the stall sampler (clashcontrol/loop_diagnostics.py,
@@ -389,6 +389,22 @@ async def _maintenance_modal_interaction_check(
 discord.ui.View.interaction_check = _maintenance_view_interaction_check  # type: ignore[assignment]
 discord.ui.Modal.interaction_check = _maintenance_modal_interaction_check  # type: ignore[assignment]
 
+
+def _setup_hint_line(interaction: discord.Interaction) -> str:
+    """The line pointing a server admin to /setup, for errors a missing bot permission causes.
+
+    Args:
+        interaction: The failed command's interaction.
+
+    Returns:
+        The line with a leading newline; empty in a DM, where /setup has no server to check.
+    """
+    if interaction.guild_id is None:
+        return ""
+    from clashcontrol.QBdiscocmdshelper import member_setup_hint
+    return "\n" + member_setup_hint(None)
+
+
 @bot.tree.error
 async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
     """
@@ -440,7 +456,7 @@ async def on_app_command_error(interaction: discord.Interaction, error: app_comm
                 )
             except Exception:
                 pass
-            return await send(t('commands.errors.access_denied', guild_id=None), ephemeral=True)
+            return await send(t('commands.errors.access_denied', guild_id=None) + _setup_hint_line(interaction), ephemeral=True)
 
     try:
         logging.error(f"Slash command error: {error} | User: {user_info} | Command: {command_info} | Location: {guild_info}")
@@ -470,7 +486,7 @@ async def on_app_command_error(interaction: discord.Interaction, error: app_comm
     
     if isinstance(error, app_commands.BotMissingPermissions):
         perms = ', '.join([perm.replace('_', ' ').title() for perm in error.missing_permissions])
-        return await send(t('commands.errors.bot_missing_permissions', guild_id=None, perms=perms), ephemeral=True)
+        return await send(t('commands.errors.bot_missing_permissions', guild_id=None, perms=perms) + _setup_hint_line(interaction), ephemeral=True)
     
     if isinstance(error, app_commands.TransformerError):
         original_error = getattr(error, 'original', error)
@@ -494,7 +510,7 @@ async def on_app_command_error(interaction: discord.Interaction, error: app_comm
                 )
             except Exception:
                 pass
-            return await send(t('commands.errors.access_denied', guild_id=None), ephemeral=True)
+            return await send(t('commands.errors.access_denied', guild_id=None) + _setup_hint_line(interaction), ephemeral=True)
         elif http_error.status == 404:
             return await send(t('commands.errors.not_found', guild_id=None), ephemeral=True)
         elif http_error.status >= 500:

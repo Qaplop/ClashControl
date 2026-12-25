@@ -33,7 +33,7 @@
     "choose_action": "Wähle eine Aktion...",
     "modal_placeholder_player_name": "Ein Teil des Spielernamens (Teil-String) reicht aus...",
     "modal_placeholder_api_token": "Aus CoC kopieren: Einstellungen > Weitere Einstellungen > API-Token anzeigen > Kopieren",
-    "no_clans_available": "In dieser Gilde sind keine Clans zur Auswahl verfügbar.",
+    "no_clans_available": "⚠️ Auf diesem Server sind noch keine Clans eingerichtet, daher gibt es keine Accounts zur Auswahl.",
     "no_linkable_players": "Keine verknüpfbaren Spieler in abonnierten Clans gefunden.\nEntweder gibt es noch keine aktuellen Kriegs-/Historiendaten, oder alle bekannten Spieler sind bereits mit deinem Konto verknüpft+verifiziert.",
     "select_player": "Wähle einen Spieler…",
     "too_many_matches_clan": "{count} Spieler gefunden, die zu '{substring}' passen. Bitte wähle einen Clan zur Eingrenzung:",
@@ -311,7 +311,7 @@
       "clan management": {
         "short": "Zentrale Server- und Clan-Konfiguration",
         "title": "👥 Clan-Management-Befehl",
-        "detailed": "Öffnet das interaktive Clan-Management-Panel. Zeigt alle Clan-Mitglieder mit RH-Level und Discord-Verknüpfungsstatus. Ein Clan-Selektor-Dropdown ermöglicht das Wechseln zwischen allen Clans, die auf diesem Server abonniert sind. Die Ansicht wählt automatisch den aktivsten Clan aus.\n\n**Verwendung:**\n`/clan management`\n\n**Modi (auswählbar per Dropdown):**\n• ⚙️ Grundeinstellungen — Serversprache, Kriegsbenachrichtigungskanal und Bot-Einstellungen\n• 🔗 Registrierungen verwalten — Zeigt alle Clan-Mitglieder mit verifiziert/registriert/nicht-registriert-Status; Konten verknüpfen öffnet einen paginierten Workflow zum Verknüpfen nicht verknüpfter Spieler mit Discord-Benutzern\n• ⚔️ Kriegsbenachrichtigungen verwalten — Spielerspezifische Kriegsangriffsbenachrichtigungen konfigurieren (ganzer Clan oder einzelner Benutzer)\n• 🎭 Server-Rollen verwalten — Auto-Rollen-System aktivieren/deaktivieren, CoC-Rollen und Clan-Rollen konfigurieren\n• 🏰 Clan-Familien verwalten — Clan-Familien erstellen, bearbeiten und löschen; Mitglieds-Clan-Zuweisungen verwalten\n\n**Hinweise:**\n• Nur Server-Administratoren können mit den Buttons und Dropdowns interagieren\n• Die Ansicht wird öffentlich gepostet (nicht ephemer) und ersetzt vorherige Clan-Management-Nachrichten im Kanal\n• Die Ansicht läuft nach 30 Minuten ab und die Nachricht wird automatisch gelöscht"
+        "detailed": "Öffnet das interaktive Clan-Management-Panel. Zeigt alle Clan-Mitglieder mit RH-Level und Discord-Verknüpfungsstatus. Ein Clan-Selektor-Dropdown ermöglicht das Wechseln zwischen allen Clans, die auf diesem Server abonniert sind. Die Ansicht wählt automatisch den aktivsten Clan aus.\n\n**Verwendung:**\n`/clan management`\n\n**Modi (auswählbar per Dropdown):**\n• ⚙️ Grundeinstellungen — Serversprache, Kriegsbenachrichtigungskanal und Bot-Einstellungen\n• 🔗 Registrierungen verwalten — Zeigt alle Clan-Mitglieder mit verifiziert/registriert/nicht-registriert-Status; Konten verknüpfen öffnet einen paginierten Workflow zum Verknüpfen nicht verknüpfter Spieler mit Discord-Benutzern\n• ⚔️ Kriegsbenachrichtigungen verwalten — Spielerspezifische Kriegsangriffsbenachrichtigungen konfigurieren (ganzer Clan oder einzelner Benutzer)\n• 🎭 Server-Rollen verwalten — Auto-Rollen-System aktivieren/deaktivieren, CoC-Rollen und Clan-Rollen konfigurieren\n• 🏰 Clan-Familien verwalten — Clan-Familien erstellen, bearbeiten und löschen; Mitglieds-Clan-Zuweisungen verwalten\n\n**Hinweise:**\n• Nur Server-Administratoren können mit den Buttons und Dropdowns interagieren\n• Die Ansicht wird öffentlich gepostet (nicht ephemer) und ersetzt vorherige Clan-Management-Nachrichten im Kanal\n• Die Ansicht läuft nach 30 Minuten ab und die Nachricht wird automatisch gelöscht\n• Funktioniert auch ohne Mitglieds-Clan: Füge den ersten unter ⚙️ Grundeinstellungen → ⚔️ Mitglieds-Clans hinzu. /setup zeigt alles, was noch fehlt"
       },
       "cwl preferences": {
         "short": "Lege deine persönlichen CWL- / Liga-Präferenzen fest",
@@ -456,6 +456,7 @@
       "bot_missing_permissions": "🤖 **Mir fehlen Berechtigungen:** {perms}\nBitte bitte einen Admin, mir diese Berechtigungen zu erteilen.",
       "rate_limited": "🐌 **Discord API ist überlastet!** Bitte warte einen Moment und versuche es erneut.",
       "access_denied": "🚫 **Zugriff verweigert!** Mir fehlen möglicherweise Berechtigungen für diese Aktion.",
+      "member_setup_hint": "🛠️ Server-Admin? {setup} zeigt dir, was fehlt und wie du es behebst.",
       "not_found": "❓ **Nicht gefunden!** Die angeforderte Ressource existiert nicht.",
       "discord_server_error": "💥 **Discord-Serverfehler!** Bitte versuche es später erneut.",
       "timeout_error": "⏰ **Operation hat zu lange gedauert!** Die Anfrage hat zu lange gedauert.",
@@ -692,6 +693,7 @@
       "button_toggle_clan_roles_disable": "🔴 Clan-Rollen deaktivieren",
       "button_toggle_clan_roles_enable": "🟢 Clan-Rollen aktivieren",
       "button_member_clans": "⚔️ Mitglieds-Clans",
+      "no_member_clan": "⚠️ **Noch kein Mitglieds-Clan.** Fast alles hier baut auf deinen Mitglieds-Clans auf. Füge deinen Clan unter {mode_config} → **{member_clans}** hinzu.",
       "cwl_removal_conflict_prompt": "⚠️ Diese Änderung entfernt folgende(n) Clan(s), die aber noch als teilnehmend in einer aktiven CWL-Saison markiert sind:\n{clans}\n\nSollen sie sowohl vom Server **als auch** aus der CWL-Aufstellung entfernt werden? Dies kann nicht rückgängig gemacht werden.",
       "button_confirm_cwl_removal": "Ja, vom Server und aus der CWL entfernen",
       "button_cancel_cwl_removal": "Abbrechen — nichts ändern",
@@ -1217,7 +1219,6 @@
       "signups_block_title": "Anmeldungen",
       "button_configure_clans": "Teilnehmende Clans konfigurieren",
       "button_manage_coordinators": "CWL-Koordinatoren verwalten",
-      "coordinators_no_clans": "⚠️ Für diesen Server sind noch keine Clans konfiguriert — füge zuerst einen über die Clan-Familien-Verwaltung hinzu.",
       "coordinators_header": "**CWL-Koordinatoren**\n\nDer CWL-Koordinator eines Clans ist die Person, die die **CWL im Spiel startet** und während der Saison dafür verantwortlich ist. Er muss daher **Anführer oder Vize-Anführer im Spiel** sein, nicht nur auf Discord.\n\nWähle einen Clan und dann bis zu 2 Discord-Benutzer als dessen CWL-Koordinatoren. Standing-Konfiguration pro Clan, unabhängig von einer einzelnen Saison — einmal festgelegt, gilt sie automatisch für jeden CWL-Monat weiter.\n\n💡 Ist noch ein Dropdown geöffnet, schließt ein Klick auf 'Konfiguration speichern' es nur — gespeichert wird dabei noch nicht. Klicke danach erneut auf 'Konfiguration speichern'.",
       "table_header_coordinators": "Koordinatoren",
       "table_header_coordinator_role": "Rolle",

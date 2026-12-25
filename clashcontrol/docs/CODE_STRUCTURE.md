@@ -788,6 +788,10 @@ all rebuild/button-handler paths so the reference is never lost.
 🟫 clashcontrol/config_audit.py + clashcontrol/ui_config_audit.py (tracker #0151, Build 151)
 - `/setup` — the server configuration checklist (server admins, ephemeral). Plan and the full
   13-step list: [plans/implemented/tracker-0151-setup-config-audit.md](../../plans/implemented/tracker-0151-setup-config-audit.md).
+- `/clan management` and "Open settings" (step 3) open the same panel,
+  `build_clan_management_panel()`, also on a server without clans: it is where the first clan is
+  added. Without one, the pages show `no_member_clan_text()` and the buttons that act on a clan
+  are disabled; switching modes and Refresh re-read the clan list (`_reload_guild_clans()`).
 - `config_audit.STEPS` — the step registry: id, order, audience, `requires` (prerequisite steps),
   a cache-only `check(guild) -> StepResult` (status + machine-readable findings) and a `detail`
   renderer for the step's page. `run_audit(guild)` runs every step and turns a step whose

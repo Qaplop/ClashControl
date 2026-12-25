@@ -15,6 +15,7 @@ from typing import List, Dict, Any, Optional, Callable, Tuple, cast
 from clashcontrol.i18n import t
 from clashcontrol.cache_manager import CACHE
 from clashcontrol.emojis import BotEmojis
+from clashcontrol.QBdiscocmdshelper import setup_hint
 from clashcontrol.ui_common import ExpiredSafeView, claim_action, lock_buttons, release_action, unlock_buttons
 
 
@@ -492,6 +493,21 @@ class ClanManagementView(ExpiredSafeView):
             await interaction.response.send_message(msg, ephemeral=True)
         return has_permission
     
+    def _reload_guild_clans(self, guild: discord.Guild) -> None:
+        """Read the server's clans again and keep ``clan_tag`` valid. This view outlives changes to
+        them (the first clan added, the shown clan removed), also ones made in another panel.
+
+        Args:
+            guild: The server this panel belongs to.
+        """
+        from clashcontrol.cache_manager import CACHE
+        from clashcontrol.QBdiscocmdshelper import get_guild_clans_including_member_config
+        self.guild_clans = get_guild_clans_including_member_config(guild.id)
+        if self.clan_tag not in self.guild_clans:
+            self.clan_tag = min(
+                self.guild_clans, key=lambda tag: (CACHE.get_clan_name(tag, tag) or tag).lower(), default="",
+            )
+
     def _add_mode_select(self):
         """Add dropdown for selecting management mode."""
         from clashcontrol.i18n import t
@@ -664,6 +680,7 @@ class ClanManagementView(ExpiredSafeView):
             label=t('ui_components.clan_management.button_link_accounts', guild_id=guild_id),
             style=discord.ButtonStyle.primary,
             custom_id="clan_mgmt_link_accounts",
+            disabled=not self.clan_tag,  # acts on the shown clan
             row=4
         )
         link_button.callback = self._on_link_accounts  # type: ignore[assignment]
@@ -678,6 +695,7 @@ class ClanManagementView(ExpiredSafeView):
             label=t('ui_components.clan_management.button_unlink_player', guild_id=guild_id),
             style=discord.ButtonStyle.danger,
             custom_id="clan_mgmt_unlink_player",
+            disabled=not self.clan_tag,  # acts on the shown clan
             row=4
         )
         unlink_button.callback = self._on_unlink_player  # type: ignore[assignment]
@@ -703,6 +721,7 @@ class ClanManagementView(ExpiredSafeView):
             label=t('ui_components.clan_management.button_clan_notifications', guild_id=guild_id),
             style=discord.ButtonStyle.primary,
             custom_id="clan_mgmt_clan_notifications",
+            disabled=not self.clan_tag,  # acts on the shown clan
             row=4
         )
         clan_settings_button.callback = self._on_clan_notification_settings  # type: ignore[assignment]
@@ -713,6 +732,7 @@ class ClanManagementView(ExpiredSafeView):
             label=t('ui_components.clan_management.button_user_notifications', guild_id=guild_id),
             style=discord.ButtonStyle.primary,
             custom_id="clan_mgmt_user_notifications",
+            disabled=not self.clan_tag,  # acts on the shown clan
             row=4
         )
         user_settings_button.callback = self._on_user_notification_settings  # type: ignore[assignment]
@@ -723,6 +743,7 @@ class ClanManagementView(ExpiredSafeView):
             label=t('ui_components.clan_management.button_custodians', guild_id=guild_id),
             style=discord.ButtonStyle.primary,
             custom_id="clan_mgmt_custodians",
+            disabled=not self.clan_tag,  # acts on the shown clan
             row=4
         )
         custodians_button.callback = self._on_custodians  # type: ignore[assignment]
@@ -1022,6 +1043,8 @@ class ClanManagementView(ExpiredSafeView):
         from clashcontrol.QBdiscocmdshelper import format_clan_management_message
         
         try:
+            if interaction.guild:
+                self._reload_guild_clans(interaction.guild)
             # For modes that don't need clan_tag (config, roles, families), use first guild clan or empty string
             logging.debug(f"self.clan_tag={self.clan_tag}, self.guild_clans={self.guild_clans}, len={len(self.guild_clans) if self.guild_clans else 0}")
             clan_dropdown_modes = ("registrations", "notifications")
@@ -1216,7 +1239,7 @@ class ClanManagementView(ExpiredSafeView):
         await interaction.response.defer(thinking=False, ephemeral=False)
         
         # Regenerate message
-        from clashcontrol.QBdiscocmdshelper import format_clan_management_message, get_guild_clans_including_member_config
+        from clashcontrol.QBdiscocmdshelper import format_clan_management_message
         
         # Ensure we have guild_id
         if not interaction.guild_id:
@@ -1229,7 +1252,8 @@ class ClanManagementView(ExpiredSafeView):
             return
         
         # Re-fetch guild clans to include subscribed clans and member configurations
-        updated_guild_clans = get_guild_clans_including_member_config(interaction.guild_id)
+        self._reload_guild_clans(interaction.guild)
+        updated_guild_clans = self.guild_clans
 
         # Invalidate all guild clans and parallel-fetch fresh data from the CoC API.
         # This ensures every view always shows up-to-date clan names, TH levels, roles,
@@ -1604,6 +1628,7 @@ class ClanManagementView(ExpiredSafeView):
             if missing_items:
                 missing_text = "\n".join(missing_items)  # type: ignore[arg-type]
                 validation_msg = t('ui_components.errors.role_system_config_incomplete', guild_id=guild_id_for_errors, missing_items=missing_text, **labels)
+                validation_msg += "\n\n" + setup_hint(guild_id_for_errors)
                 await interaction.followup.send(validation_msg, ephemeral=True)
                 return
         
@@ -2430,7 +2455,8 @@ class ClanManagementView(ExpiredSafeView):
             if not registration_channel_id:
                 # Cannot enable without a channel set
                 await interaction.followup.send(
-                    t('ui_components.basic_config.no_registration_channel_set', guild_id=guild_id_int),
+                    t('ui_components.basic_config.no_registration_channel_set', guild_id=guild_id_int)
+                    + "\n" + setup_hint(guild_id_int),
                     ephemeral=True
                 )
                 return
@@ -2495,7 +2521,8 @@ class ClanManagementView(ExpiredSafeView):
 
         if not current_enabled and not war_channel_id:
             # Trying to enable but no channel set
-            error_msg = t('ui_components.basic_config.no_war_channel_set', guild_id=int(guild_id))
+            error_msg = (t('ui_components.basic_config.no_war_channel_set', guild_id=int(guild_id))
+                         + "\n" + setup_hint(int(guild_id)))
             await interaction.followup.send(error_msg, ephemeral=True)
             return
         
@@ -2538,7 +2565,8 @@ class ClanManagementView(ExpiredSafeView):
             no_channel = mode == "apply_channel" and not guild_config.get("welcome_apply_channel_id", "")
             if no_channel:
                 await interaction.followup.send(
-                    t('ui_components.basic_config.welcome_enable_blocked', guild_id=guild_id_int),
+                    t('ui_components.basic_config.welcome_enable_blocked', guild_id=guild_id_int)
+                    + "\n" + setup_hint(guild_id_int),
                     ephemeral=True
                 )
                 return
@@ -3947,6 +3975,7 @@ class RoleConfigurationView(ExpiredSafeView):
                           user_id=user_id, guild_id=guild_id_for_t,
                           reason=t(f'ui_components.messages.{disabled_reason}', user_id=user_id, guild_id=guild_id_for_t),
                           **simple_roles_labels(guild_id_for_t))
+            warning_msg += "\n\n" + setup_hint(guild_id_for_t, user_id)
             await interaction.followup.send(warning_msg, ephemeral=True)
 
         # Tracker #0150: roles were just picked — check the bot can actually assign them
@@ -5228,6 +5257,7 @@ class MemberClansConfigurationView(ExpiredSafeView):
                 guild_id = self.clan_management_view.sent_message.guild.id if self.clan_management_view.sent_message.guild else None
                 warning_msg = t('ui_components.errors.member_role_system_disabled', guild_id=guild_id,
                                 **simple_roles_labels(guild_id))
+                warning_msg += "\n\n" + setup_hint(guild_id)
                 await interaction.followup.send(warning_msg, ephemeral=True)
             
             # Refresh parent view

@@ -295,8 +295,9 @@ def _make_cwl_settings_toggle_callback(view: discord.ui.View):
             currently_enabled = bool(config.get("cwl_management_message_enabled", False))
 
             if not currently_enabled and not config.get("cwl_management_channel_id"):
+                from clashcontrol.QBdiscocmdshelper import setup_hint
                 await interaction.followup.send(
-                    t('cwl.settings.no_channel_set', guild_id=guild_id_int),
+                    t('cwl.settings.no_channel_set', guild_id=guild_id_int) + "\n" + setup_hint(guild_id_int),
                     ephemeral=True,
                 )
                 return
@@ -360,8 +361,9 @@ def _make_cwl_settings_toggle_player_hub_callback(view: discord.ui.View):
             currently_enabled = bool(config.get("cwl_player_hub_message_enabled", False))
 
             if not currently_enabled and not config.get("cwl_player_hub_channel_id"):
+                from clashcontrol.QBdiscocmdshelper import setup_hint
                 await interaction.followup.send(
-                    t('cwl.settings.no_player_hub_channel_set', guild_id=guild_id_int),
+                    t('cwl.settings.no_player_hub_channel_set', guild_id=guild_id_int) + "\n" + setup_hint(guild_id_int),
                     ephemeral=True,
                 )
                 return
@@ -1300,12 +1302,13 @@ def _make_cwl_management_coordinators_callback(view: discord.ui.View):
         guild_id_int = interaction.guild.id
 
         from clashcontrol.i18n import t
+        from clashcontrol.QBdiscocmdshelper import no_member_clan_text
         from clashcontrol.QBdiscocmdshelper_cwl import resolve_guild_member_clan_tags
 
         clan_tags = resolve_guild_member_clan_tags(guild_id_int)
         if not clan_tags:
             await interaction.response.send_message(
-                t('cwl.management.coordinators_no_clans', guild_id=guild_id_int), ephemeral=True
+                no_member_clan_text(guild_id_int), ephemeral=True
             )
             return
 
@@ -2415,6 +2418,9 @@ class CwlStartEnrollmentConfirmView(ExpiredSafeView):
         summary = await start_cwl_enrollment(self.guild_id, self.season)
         if not summary["ok"]:
             content = t(f"cwl.management.start_enrollment_error_{summary['error']}", guild_id=self.guild_id)
+            if summary["error"] == "no_clans":
+                from clashcontrol.QBdiscocmdshelper import setup_hint
+                content += "\n" + setup_hint(self.guild_id)
         else:
             # Blocked (DMs closed/bot blocked) vs no_mutual_guild (recipient left every guild the
             # bot is in, 2026-08-23, tracker #0031) vs failed-after-retries (transient,

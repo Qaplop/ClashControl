@@ -2173,6 +2173,53 @@ def command_mention(name: str) -> str:
     return f"</{name}:{cmd_id}>" if cmd_id else f"`/{name}`"
 
 
+def setup_hint(guild_id: Optional[int], user_id: Optional[str] = None) -> str:
+    """The line that sends an admin to /setup, the one place that shows every configuration
+    problem of a server. For text only admins see; members get member_setup_hint().
+
+    Args:
+        guild_id: The server, for the language.
+        user_id: The reader, when the text is only for them.
+
+    Returns:
+        The translated line with a clickable /setup.
+    """
+    from clashcontrol.i18n import t
+    return t("permissions.warning_setup_hint", guild_id=guild_id, user_id=user_id, setup=command_mention("setup"))
+
+
+def member_setup_hint(guild_id: Optional[int], user_id: Optional[str] = None) -> str:
+    """setup_hint() for text a member may read: says that /setup is for server admins.
+
+    Args:
+        guild_id: The server, for the language.
+        user_id: The reader, when the text is only for them.
+
+    Returns:
+        The translated line with a clickable /setup.
+    """
+    from clashcontrol.i18n import t
+    return t("commands.errors.member_setup_hint", guild_id=guild_id, user_id=user_id, setup=command_mention("setup"))
+
+
+def no_member_clan_text(guild_id: Optional[int], user_id: Optional[str] = None) -> str:
+    """The admin notice for a server without a member clan: where to add one, and /setup.
+
+    Args:
+        guild_id: The server, for the language.
+        user_id: The reader, when the text is only for them.
+
+    Returns:
+        The translated notice.
+    """
+    from clashcontrol.i18n import t
+    return t(
+        "ui_components.clan_management.no_member_clan", guild_id=guild_id, user_id=user_id,
+        mode_config=t("ui_components.clan_management.mode_config_label", guild_id=guild_id, user_id=user_id),
+        member_clans=t("ui_components.clan_management.button_member_clans", guild_id=guild_id, user_id=user_id),
+    ) + "\n" + setup_hint(guild_id, user_id)
+
+
 def get_dm_registration_guild_ids(client: discord.Client, discord_id: int) -> List[int]:
     """
     Tracker #0129: the servers a DM /registration can register for — every server the bot and
@@ -4329,7 +4376,7 @@ async def _format_clan_management_registrations(clan_tag: str, guild: discord.Gu
     
     if not clan_tag:  # a guild without clans
         return discord.Embed(
-            description=t('cwl.management.coordinators_no_clans', guild_id=guild_id_int), color=0x2B2D31
+            description=no_member_clan_text(guild_id_int), color=0x2B2D31
         ), None, [], []
 
     # Get clan name
@@ -4631,7 +4678,7 @@ async def _format_clan_management_notifications(clan_tag: str, guild: discord.Gu
         embed = discord.Embed(color=0x2B2D31)
         embed.description = (
             f"**{t('ui_components.war_notifications_display.title', guild_id=guild_id_int)}**\n\n"
-            f"{channel_section_text}{t('cwl.management.coordinators_no_clans', guild_id=guild_id_int)}"
+            f"{channel_section_text}{no_member_clan_text(guild_id_int)}"
         )
         return embed, None, [], []
 
@@ -5322,6 +5369,9 @@ async def _format_clan_management_config(guild: discord.Guild) -> Tuple[discord.
         description=t('ui_components.basic_config.config_description', guild_id=guild_id_int, guild_name=guild.name),
         color=discord.Color.blue()
     )
+    from clashcontrol.QBdiscocmdshelper_cwl import resolve_guild_member_clan_tags
+    if not resolve_guild_member_clan_tags(guild_id_int):  # same test as /setup step 3
+        embed.description = f"{no_member_clan_text(guild_id_int)}\n\n{embed.description}"
     
     # Add blocks
     embed.add_field(

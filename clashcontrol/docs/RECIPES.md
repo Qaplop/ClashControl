@@ -16,6 +16,12 @@ tracker item or plan it came from.
 - **Clickable slash command in text** → `command_mention("registration")`
   (`QBdiscocmdshelper.py`) as a `t()` placeholder, never a hardcoded `` `/cmd` ``. Only slash
   commands (type 1) are in the id map (tracker #0130).
+- **Error text for something the server hasn't configured** → say what is missing, then point to
+  `/setup`, the one place that shows every configuration problem: append `setup_hint(guild_id)`
+  where only admins read it, `member_setup_hint(guild_id)` where members can too;
+  `no_member_clan_text(guild_id)` for a server without a member clan (all in
+  `QBdiscocmdshelper.py`). Not for public posts to newcomers, who can't run it. A new kind of
+  problem also needs a `/setup` check (below).
 - **Paging select with "Load more…" entries** → `ui_common.select_page_bounds(offset, total)`; the
   navigation entries count toward the 25-option limit.
 - **Tutorial content** → a step in `tutorial.py` `STEPS`; real screens only via `tutorial_flows.py`.

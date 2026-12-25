@@ -68,7 +68,7 @@ from clashcontrol.QBdiscocmdshelper import (  # type: ignore[attr-defined]
     check_admin_permissions, get_clan_display_name, get_family_display_name, get_clan_or_family_display_name,
     resolve_clan_or_family_tag, get_user_player, restore_player_from_unassigned,  # type: ignore[attr-defined]
     verify_and_update_player, is_already_subscribed, cleanup_stale_messages_for_channel,  # type: ignore[attr-defined]
-    validate_and_add_clan_to_cache, resolve_guild_context, command_mention
+    validate_and_add_clan_to_cache, resolve_guild_context, command_mention, member_setup_hint
 )
 from clashcontrol.i18n import t  # type: ignore[attr-defined]
 
@@ -2894,7 +2894,6 @@ async def clan_management(interaction: discord.Interaction):
         return
     _log_cmd(interaction, "clan management")
     
-    from clashcontrol.QBdiscocmdshelper import get_guild_clans_including_member_config
     from clashcontrol.ui_clan_management import build_clan_management_panel
     from QBhelperfunctions import generate_message_key_timestamp
     
@@ -2902,18 +2901,9 @@ async def clan_management(interaction: discord.Interaction):
         await interaction.followup.send("❌ This command must be used in a guild.", ephemeral=True)
         return
     
-    # Get all clans including subscriptions and member configurations
-    guild_clans = get_guild_clans_including_member_config(interaction.guild_id)
-    
-    if not guild_clans:
-        await interaction.followup.send(
-            "❌ No clans are subscribed to this server. Use `/subscribe` to add clans first.",
-            ephemeral=True
-        )
-        return
-    
     # Build the panel (default mode: Basic Configuration) — shared with /setup's "Open settings"
-    # (build_clan_management_panel(), tracker #0151).
+    # (build_clan_management_panel(), tracker #0151). No check for clans: this panel is where a
+    # new server adds its first one.
     try:
         display_embeds, view = await build_clan_management_panel(interaction.guild, mode="config", timeout=1800)
     except Exception as e:
@@ -2994,7 +2984,8 @@ async def clan_management(interaction: discord.Interaction):
             t('commands.errors.bot_missing_permissions', user_id=str(interaction.user.id),
               guild_id=interaction.guild_id,
               perms=", ".join(perm_label(p, guild_id=interaction.guild_id, user_id=str(interaction.user.id))
-                              for p in CHANNEL_FEATURES["clan_management"])),
+                              for p in CHANNEL_FEATURES["clan_management"]))
+            + "\n" + member_setup_hint(interaction.guild_id, str(interaction.user.id)),
             ephemeral=True,
         )
         return
@@ -3731,7 +3722,9 @@ async def registration(interaction: discord.Interaction) -> None:
     guild_ids = get_dm_registration_guild_ids(interaction.client, interaction.user.id)
     if not guild_ids:
         await interaction.response.send_message(
-            t('commands.registration.dm_no_shared_server', user_id=user_id), ephemeral=True
+            t('commands.registration.dm_no_shared_server', user_id=user_id) + "\n"
+            + t('commands.dm.fallback_setup_hint', user_id=user_id, setup=command_mention("setup")),
+            ephemeral=True
         )
         return
 

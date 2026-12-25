@@ -35,7 +35,6 @@ async def test_clan_panel_without_clans_makes_no_api_call(
 ) -> None:
     import clashcontrol.QBdiscocmdshelper as helper
     from clashcontrol.cache_manager import CACHE
-    from clashcontrol.i18n import t
 
     get_clan = AsyncMock()
     monkeypatch.setattr(CACHE, "coc_clan_cache", SimpleNamespace(get_clan=get_clan, cache={}))
@@ -49,5 +48,5 @@ async def test_clan_panel_without_clans_makes_no_api_call(
 
     get_clan.assert_not_awaited()
     player_list.assert_not_awaited()
-    assert t("cwl.management.coordinators_no_clans", guild_id=1) in (embed.description or "")
+    assert helper.no_member_clan_text(1) in (embed.description or "")
     assert (second, linked, unlinked) == (None, [], [])

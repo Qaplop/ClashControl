@@ -33,7 +33,7 @@
     "choose_action": "Choose an action...",
     "modal_placeholder_player_name": "Part of the player name (sub-string) will be enough...",
     "modal_placeholder_api_token": "Copy from CoC Settings > More Settings > Show API token > Copy",
-    "no_clans_available": "No clans are available for selection in this guild.",
+    "no_clans_available": "⚠️ This server has no clans set up yet, so there are no accounts to choose from.",
     "no_linkable_players": "No linkable players found in any subscribed clans.\nEither there is no recent war/history data yet, or all known players are already linked+verified on your account.",
     "select_player": "Select a player…",
     "too_many_matches_clan": "Found {count} players matching '{substring}'. Please select a clan to narrow down:",
@@ -311,7 +311,7 @@
       "clan management": {
         "short": "Central server and clan configuration",
         "title": "👥 Clan Management Command",
-        "detailed": "Open the interactive clan management panel. Displays all clan members with their TH level and Discord linking status. A clan selector dropdown lets you switch between all clans subscribed to this server. The view auto-selects the most active clan.\n\n**Usage:**\n`/clan management`\n\n**Modes (selectable via dropdown):**\n• ⚙️ Basic Configuration — Server language, war notification channel, and bot settings\n• 🔗 Manage Registrations — Shows all clan members with verified/registered/unregistered status; Link Accounts button opens a paginated flow to link unlinked players to Discord users\n• ⚔️ Manage War Notifications — Configure per-player war attack notification settings (whole clan or single user)\n• 🎭 Manage Server Roles — Enable/disable auto-role system, configure CoC roles and clan roles\n• 🏰 Manage Clan Families — Create, edit, and delete clan families; manage member clan assignments\n\n**Notes:**\n• Only server administrators can interact with the buttons and dropdowns\n• The view is posted publicly (non-ephemeral) and replaces any previous clan management message in the channel\n• View expires after 30 minutes and the message is automatically deleted"
+        "detailed": "Open the interactive clan management panel. Displays all clan members with their TH level and Discord linking status. A clan selector dropdown lets you switch between all clans subscribed to this server. The view auto-selects the most active clan.\n\n**Usage:**\n`/clan management`\n\n**Modes (selectable via dropdown):**\n• ⚙️ Basic Configuration — Server language, war notification channel, and bot settings\n• 🔗 Manage Registrations — Shows all clan members with verified/registered/unregistered status; Link Accounts button opens a paginated flow to link unlinked players to Discord users\n• ⚔️ Manage War Notifications — Configure per-player war attack notification settings (whole clan or single user)\n• 🎭 Manage Server Roles — Enable/disable auto-role system, configure CoC roles and clan roles\n• 🏰 Manage Clan Families — Create, edit, and delete clan families; manage member clan assignments\n\n**Notes:**\n• Only server administrators can interact with the buttons and dropdowns\n• The view is posted publicly (non-ephemeral) and replaces any previous clan management message in the channel\n• View expires after 30 minutes and the message is automatically deleted\n• Works without a member clan too: add your first one under ⚙️ Basic Configuration → ⚔️ Member Clans. /setup shows everything that is still missing"
       },
       "cwl preferences": {
         "short": "Set your personal CWL / league preferences",
@@ -456,6 +456,7 @@
       "bot_missing_permissions": "🤖 **I'm missing permissions:** {perms}\nPlease ask an admin to grant me these permissions.",
       "rate_limited": "🐌 **Discord API rate limited!** Please wait a moment and try again.",
       "access_denied": "🚫 **Access denied!** I may be missing permissions for this action.",
+      "member_setup_hint": "🛠️ Server admin? Run {setup} to see what's missing and how to fix it.",
       "not_found": "❓ **Not found!** The requested resource doesn't exist.",
       "discord_server_error": "💥 **Discord server error!** Please try again later.",
       "timeout_error": "⏰ **Operation timed out!** The request took too long to complete.",
@@ -692,6 +693,7 @@
       "button_toggle_clan_roles_disable": "🔴 Disable Clan Roles",
       "button_toggle_clan_roles_enable": "🟢 Enable Clan Roles",
       "button_member_clans": "⚔️ Member Clans",
+      "no_member_clan": "⚠️ **No member clan yet.** Almost everything here works with your member clans. Add your clan under {mode_config} → **{member_clans}**.",
       "cwl_removal_conflict_prompt": "⚠️ This change removes the following clan(s), but they're still marked participating in an active CWL lineup:\n{clans}\n\nRemove them from the server **and** from the CWL lineup? This cannot be undone.",
       "button_confirm_cwl_removal": "Yes, remove from server and CWL",
       "button_cancel_cwl_removal": "Cancel — change nothing",
@@ -1217,7 +1219,6 @@
       "signups_block_title": "Sign-Ups",
       "button_configure_clans": "Configure Participating Clans",
       "button_manage_coordinators": "Manage CWL Coordinators",
-      "coordinators_no_clans": "⚠️ No clans configured for this guild yet — add one via Clan Family Management first.",
       "coordinators_header": "**CWL Coordinators**\n\nA clan's CWL Coordinator is the person who **starts the CWL in-game** for that clan and is responsible for it all season, so they must be a **Leader or Co-Leader in the game**, not just on Discord.\n\nSelect a clan, then up to 2 Discord users to serve as its CWL Coordinators. Standing per-clan config, independent of any one season — set once, carries forward automatically every CWL month.\n\n💡 If a dropdown is still open, clicking 'Save Configuration' only closes it — it won't save yet. Click 'Save Configuration' again once the dropdown is closed.",
       "table_header_coordinators": "Coordinators",
       "table_header_coordinator_role": "Role",

@@ -7,6 +7,19 @@ plan (plans/) or the tracker item, and the entry points to it.
 Entries before 2026-10-01: clashcontrol/docs/history/changelog-2026-02-to-2026-09.txt
 ==========
 
+2026-12-25 (1)  Build 240.
+- /clan management opens on a server without clans, with the same panel as /setup step 3 (it used to stop
+  with "use /subscribe first", although the panel is where the first clan is added). Without a member clan
+  its pages say where to add one; buttons that act on a clan are disabled. Switching modes and Refresh
+  re-read the clan list, so a clan added in the open panel shows up.
+- Messages about missing server configuration point to /setup: war/raid/registration/welcome/CWL channel
+  not set, Simple Roles incomplete or switched off, CWL season or coordinators without clans, registration
+  on a server without clans, missing bot permissions. Files: QBdiscordcmds.py, QBcore.py,
+  clashcontrol/QBdiscocmdshelper.py, QBdiscocmdshelper_cwl.py, bot_permissions.py, ui_clan_management.py,
+  ui_cwl_roster.py, ui_registration.py, translations, RECIPES.md, CODE_STRUCTURE.md,
+  tests/discord/test_no_member_clan_workflow.py.
+  Full suite: 4,302 passed.
+
 2026-12-22 (2)  Build 239.
 - After a restart, war reminder DMs for players in clans no server tracks were lost until the clan was
   fetched again (up to a day). The startup loader now also reads the war files of the clans where players

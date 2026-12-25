@@ -542,6 +542,9 @@ async def format_clan_management_cwl_management(
 
     if not clans:
         clans_block = t('cwl.management.no_clans_configured', guild_id=guild_id_int)
+        if not resolve_guild_member_clan_tags(guild_id_int):
+            from clashcontrol.QBdiscocmdshelper import no_member_clan_text
+            clans_block = no_member_clan_text(guild_id_int)
     else:
         # Monospaced code-block table, not bullet lines (project owner's explicit "clean table
         # like design" ask) — clan tag/"League"/"roster slots" text all dropped here to keep rows
